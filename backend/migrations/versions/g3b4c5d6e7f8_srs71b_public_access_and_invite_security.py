@@ -36,6 +36,10 @@ def upgrade() -> None:
                 kwargs = rest[0] if rest else {}
                 op.add_column("case_access_invitations", sa.Column(name, coltype, nullable=kwargs.get("nullable", True), server_default=kwargs.get("server_default")))
 
+    if "users" in insp.get_table_names() and not _has_column(insp, "users", "system_admin_role_code"):
+        op.add_column("users", sa.Column("system_admin_role_code", sa.String(length=60), nullable=True))
+        op.create_index("ix_users_system_admin_role_code", "users", ["system_admin_role_code"])
+
     if "case_public_access" not in insp.get_table_names():
         op.create_table(
             "case_public_access",

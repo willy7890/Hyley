@@ -78,6 +78,29 @@ export default function Verification() {
     } finally { setBusy('') }
   }
 
+  const suspendInstitution = async (id: string) => {
+    const reason = window.prompt('Reason for suspension (optional):') || undefined
+    setBusy(id); setMessage('')
+    try {
+      await api(`/institutions/${id}/suspend${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`, { method: 'POST' })
+      setMessage('Institution suspended.')
+      await institutions.reload()
+    } catch (e: any) {
+      setMessage(e?.message || 'Failed to suspend institution')
+    } finally { setBusy('') }
+  }
+
+  const restoreInstitution = async (id: string) => {
+    setBusy(id); setMessage('')
+    try {
+      await api(`/institutions/${id}/restore`, { method: 'POST' })
+      setMessage('Institution restored.')
+      await institutions.reload()
+    } catch (e: any) {
+      setMessage(e?.message || 'Failed to restore institution')
+    } finally { setBusy('') }
+  }
+
   return (
     <section className="p-4 md:p-6">
       <div className="mx-auto max-w-7xl">
@@ -157,6 +180,11 @@ export default function Verification() {
                   <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void setInstitutionStatus(selected, 'Under Review')}>Under review</Button>
                   <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void setInstitutionStatus(selected, 'More Information Required')}><AlertCircle className="h-4 w-4" /> Need info</Button>
                   <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => void setInstitutionStatus(selected, 'Rejected')}><XCircle className="h-4 w-4" /> Reject</Button>
+                  {(() => { const inst = (institutions.data?.items || []).find(i => i.id === selected); const isSuspended = inst?.status === 'Suspended'; return isSuspended ? (
+                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void restoreInstitution(selected!)}>Restore</Button>
+                  ) : (
+                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void suspendInstitution(selected!)}>Suspend</Button>
+                  ); })()}
                 </div>
 
                 <div>

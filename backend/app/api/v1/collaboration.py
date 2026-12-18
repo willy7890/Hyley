@@ -19,7 +19,7 @@ from app.core.deps import (
     institution_scope, require_approved_institution, require_permission, write_audit,
 )
 from app.models.entities import (
-    CalendarEvent, Case, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
+    CalendarEvent, Case, CasePublicAccess, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
     Notification,
 )
 from app.schemas import ChatMessageCreate, MeetingCreate, NotificationOut, Page
@@ -304,6 +304,59 @@ def list_meetings(
     if not current.is_superadmin:
         query = query.filter(Meeting.institution_id.in_(current.institution_ids))
     return query.order_by(Meeting.starts_at.asc()).limit(200).all()
+
+
+@router.get("/meetings/{meeting_id}/public-warning")
+def meeting_public_warning(
+    meeting_id: UUID,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("meetings.manage")),
+):
+    meeting = db.query(Meeting).filter(Meeting.id == meeting_id).first()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    if not current.is_superadmin and meeting.institution_id not in current.institution_ids:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    access = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == meeting.case_id).first() if meeting.case_id else None
+    enabled = bool(access and access.meetings_enabled)
+    return {
+        "meeting_id": meeting.id,
+        "case_id": meeting.case_id,
+        "public_participation_enabled": enabled,
+        "warning": "This meeting is open to public participants." if enabled else None,
+    }
+
+
+@router.post("/meetings/{meeting_id}/start")
+def start_meeting(
+    meeting_id: UUID,
+    payload: dict | None = None,
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("meetings.manage")),
+):
+    """Start an online meeting. Enforces public-participation warning (SRS 7.1B)."""
+    meeting = db.query(Meeting).filter(Meeting.id == meeting_id).first()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    if not current.is_superadmin and meeting.institution_id not in current.institution_ids:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    access = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == meeting.case_id).first() if meeting.case_id else None
+    public_enabled = bool(access and access.meetings_enabled)
+    ack = bool((payload or {}).get("ack_public_warning"))
+    if public_enabled and not ack:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PUBLIC_MEETING_WARNING_ACK_REQUIRED",
+                "message": "This meeting is open to public participants. Acknowledge the warning before starting.",
+                "public_participation_enabled": True,
+            },
+        )
+    write_audit(db, current, "MEETING_STARTED", request, "meeting", meeting.id,
+                details={"public_participation_enabled": public_enabled, "ack_public_warning": ack})
+    db.commit()
+    return {"id": meeting.id, "started": True, "public_participation_enabled": public_enabled}
 
 
 @router.get("/calendar")

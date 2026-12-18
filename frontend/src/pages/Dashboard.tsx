@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import {
-  LayoutDashboard, Building2, Clock3, CheckCircle2, Users, DollarSign,
-  HardDrive, Activity, ClipboardList, TrendingUp,
+  LayoutDashboard, Building2, Clock3, CheckCircle2, Users, Briefcase,
+  HardDrive, Activity, ClipboardList, DollarSign, CreditCard, HeartPulse,
 } from "lucide-react"
 import PageHeader from "@/components/layout/PageHeader"
 import { api } from "@/api/client"
@@ -12,42 +12,37 @@ interface StatCard {
   subtitle: string
   icon: React.ReactNode
   highlight?: boolean
-  trend?: string
 }
 
 export default function Dashboard() {
   const [stats, setStats] = useState<StatCard[]>([])
   const [error, setError] = useState("")
+  const [health, setHealth] = useState<any>(null)
+  const [revenue, setRevenue] = useState<any>(null)
+  const [statusBreakdown, setStatusBreakdown] = useState<Record<string, number>>({})
 
   useEffect(() => {
     const load = async () => {
       try {
         const d = await api<any>("/admin/dashboard")
-        const breakdown = d.status_breakdown || {}
-        const pending = (breakdown["Pending Verification"] || 0) + (breakdown["Under Review"] || 0) + (breakdown["Draft"] || 0)
+        const breakdown = d.institutions_by_status || d.status_breakdown || {}
+        const pending = (breakdown["Pending Verification"] || 0) + (breakdown["Under Review"] || 0) + (breakdown["Draft"] || 0) + (breakdown["Submitted"] || 0)
         const approved = breakdown["Approved"] || 0
+        setStatusBreakdown(breakdown)
+        setHealth(d.system_health)
+        setRevenue(d.revenue)
         setStats([
-          { title: "Total Institutions", value: d.total_institutions ?? 0, subtitle: "Across the platform", icon: <Building2 className="h-5 w-5" />, highlight: true },
-          { title: "Pending Applications", value: pending, subtitle: "Awaiting verification", icon: <Clock3 className="h-5 w-5" /> },
-          { title: "Approved Institutions", value: approved, subtitle: "Fully verified", icon: <CheckCircle2 className="h-5 w-5" /> },
-          { title: "Active Users", value: d.total_users ?? 0, subtitle: "Registered users", icon: <Users className="h-5 w-5" /> },
-          { title: "Total Cases", value: d.total_cases ?? 0, subtitle: "All institutions", icon: <DollarSign className="h-5 w-5" />, highlight: true },
-          { title: "Storage Used", value: `${((d.storage_bytes || 0) / (1024*1024)).toFixed(1)} MB`, subtitle: "Private document storage", icon: <HardDrive className="h-5 w-5" /> },
-          { title: "Security Alerts", value: d.security_alerts ?? 0, subtitle: "High/critical events", icon: <Activity className="h-5 w-5" /> },
-          { title: "Documents", value: d.total_documents ?? 0, subtitle: "Stored documents", icon: <ClipboardList className="h-5 w-5" /> },
+          { title: "Institutions", value: d.total_institutions ?? 0, subtitle: `${approved} approved, ${pending} pending`, icon: <Building2 className="h-5 w-5" />, highlight: true },
+          { title: "Users", value: d.total_users ?? 0, subtitle: "Registered users", icon: <Users className="h-5 w-5" /> },
+          { title: "Clients", value: d.total_clients ?? 0, subtitle: "Client records", icon: <Users className="h-5 w-5" /> },
+          { title: "Cases", value: d.total_cases ?? 0, subtitle: "All institutions", icon: <Briefcase className="h-5 w-5" />, highlight: true },
+          { title: "Subscriptions", value: d.subscriptions?.total ?? 0, subtitle: "Institution subscriptions", icon: <CreditCard className="h-5 w-5" /> },
+          { title: "Revenue (confirmed)", value: d.revenue ? `$${Number(d.revenue.confirmed_total || 0).toLocaleString()}` : "Restricted", subtitle: d.revenue ? "Confirmed payments only" : "Not authorized", icon: <DollarSign className="h-5 w-5" /> },
+          { title: "System Health", value: d.system_health?.overall ?? "unknown", subtitle: d.system_health?.checked_at ? "Checked just now" : "No probe", icon: <HeartPulse className="h-5 w-5" /> },
+          { title: "Alerts", value: d.alerts?.total ?? d.security_alerts ?? 0, subtitle: "High/critical security events", icon: <Activity className="h-5 w-5" /> },
         ])
       } catch (e: any) {
         setError(e.message || "Failed to load dashboard")
-        setStats([
-          { title: "Total Institutions", value: "—", subtitle: "Connect backend", icon: <Building2 className="h-5 w-5" />, highlight: true },
-          { title: "Pending Applications", value: "—", subtitle: "Connect backend", icon: <Clock3 className="h-5 w-5" /> },
-          { title: "Approved Institutions", value: "—", subtitle: "Connect backend", icon: <CheckCircle2 className="h-5 w-5" /> },
-          { title: "Active Users", value: "—", subtitle: "Connect backend", icon: <Users className="h-5 w-5" /> },
-          { title: "Total Cases", value: "—", subtitle: "Connect backend", icon: <DollarSign className="h-5 w-5" />, highlight: true },
-          { title: "Storage Used", value: "—", subtitle: "Connect backend", icon: <HardDrive className="h-5 w-5" /> },
-          { title: "Security Alerts", value: "—", subtitle: "Connect backend", icon: <Activity className="h-5 w-5" /> },
-          { title: "Documents", value: "—", subtitle: "Connect backend", icon: <ClipboardList className="h-5 w-5" /> },
-        ])
       }
     }
     void load()
@@ -72,14 +67,43 @@ export default function Dashboard() {
               </div>
               <div className="mt-3 flex items-center justify-between">
                 <p className="text-xs text-muted-foreground">{stat.subtitle}</p>
-                {stat.trend && <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary"><TrendingUp className="h-3 w-3" /> {stat.trend}</span>}
               </div>
             </div>
           ))}
         </div>
-        <div className="surface-card p-6">
-          <h3 className="text-base font-semibold text-foreground">Platform summary</h3>
-          <p className="mt-2 text-sm text-muted-foreground">This dashboard is now wired to the centralized backend (<code>/api/v1/admin/dashboard</code>). Use the Institutions and Verification pages to manage real records.</p>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="surface-card p-6">
+            <h3 className="text-base font-semibold text-foreground">Institutions by status</h3>
+            <div className="mt-4 space-y-2">
+              {Object.keys(statusBreakdown).length === 0 && <p className="text-sm text-muted-foreground">No institution data.</p>}
+              {Object.entries(statusBreakdown).map(([status, count]) => (
+                <div key={status} className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">{status}</span>
+                  <span className="font-medium">{count}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="surface-card p-6">
+            <h3 className="text-base font-semibold text-foreground">System health & revenue</h3>
+            <div className="mt-4 space-y-2 text-sm">
+              {health?.checks && Object.entries(health.checks).map(([name, v]: any) => (
+                <div key={name} className="flex items-center justify-between">
+                  <span className="text-muted-foreground capitalize">{name}</span>
+                  <span className={v.status === "ok" ? "text-green-700 font-medium" : v.status === "error" ? "text-red-700 font-medium" : "text-amber-700 font-medium"}>{v.status}{v.detail ? ` (${v.detail})` : ""}</span>
+                </div>
+              ))}
+              {!health && <p className="text-muted-foreground">No health data.</p>}
+              <div className="border-t pt-3 mt-3" style={{ borderColor: "var(--border)" }}>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Confirmed revenue</span>
+                  <span className="font-medium">{revenue ? `$${Number(revenue.confirmed_total || 0).toLocaleString()}` : "Restricted / unavailable"}</span>
+                </div>
+                {revenue && <p className="mt-1 text-xs text-muted-foreground">{revenue.currency_note}</p>}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

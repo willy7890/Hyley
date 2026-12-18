@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func
+from sqlalchemy import func, text as sa_text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import CurrentUser, get_current_user, require_permission, write_audit
-from app.core.security import get_password_hash
+from app.core.deps import CurrentUser, get_current_user, require_permission, require_system_permission, write_audit
+from app.core.security import get_password_hash, verify_password
 from app.api.v1.finance import enforce_limit
 from app.models.entities import (
-    AccountTransferRequest, AuditLog, Case, CaseAssignment, Client, Document, Institution, Notification, Role, SecurityEvent,
-    StaffCaseCategory, StaffFeaturePermission, SupportMessage, SupportTicket, User, Staff,
+    AccountTransferRequest, AuditLog, Case, CaseAssignment, Client, Document, ExceptionalCaseAccessGrant, Institution, InstitutionSubscription, Invoice,
+    Notification, OtpCode, Payment, Role, SecurityEvent, StaffCaseCategory, StaffFeaturePermission, SubscriptionPayment,
+    SupportMessage, SupportTicket, User, Staff,
 )
 from app.schemas import (
     AuditLogOut, Page, SupportMessageCreate, SupportTicketCreate,
@@ -27,48 +29,87 @@ support_router = APIRouter(prefix="/support", tags=["Support"])
 search_router = APIRouter(prefix="/law-search", tags=["Law Search"])
 
 
-@router.get("/dashboard")
-def dashboard(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
-    query = db.query(Institution)
-    if not current.is_superadmin:
-        query = query.filter(Institution.id.in_(current.institution_ids))
-    institutions = query.count()
+def _can_view_financials(current: CurrentUser) -> bool:
+    if current.is_superadmin:
+        return True
+    from app.core.permissions import has_permission
+    return has_permission(current.role_codes, "finance.view") or has_permission(current.role_codes, "subscriptions.view")
 
-    breakdown = dict(
-        db.query(Institution.status, func.count(Institution.id))
-        .group_by(Institution.status).all()
-    ) if current.is_superadmin else dict(
-        db.query(Institution.status, func.count(Institution.id))
-        .filter(Institution.id.in_(current.institution_ids))
-        .group_by(Institution.status).all()
-    )
-    users = db.query(func.count(User.id)).scalar() or 0
-    case_query = db.query(Case)
-    doc_query = db.query(Document)
-    if not current.is_superadmin:
-        case_query = case_query.filter(Case.institution_id.in_(current.institution_ids))
-        doc_query = doc_query.filter(Document.institution_id.in_(current.institution_ids))
-    cases = case_query.count()
-    litigation = case_query.filter(Case.category == "litigation").count()
-    non_litigation = case_query.filter(Case.category == "non_litigation").count()
-    documents = doc_query.count()
-    storage_query = db.query(func.coalesce(func.sum(Document.size_bytes), 0))
-    alerts_query = db.query(func.count(SecurityEvent.id)).filter(SecurityEvent.severity.in_(["HIGH", "CRITICAL"]))
-    if not current.is_superadmin:
-        storage_query = storage_query.filter(Document.institution_id.in_(current.institution_ids))
-        alerts_query = alerts_query.filter(SecurityEvent.institution_id.in_(current.institution_ids))
-    storage = storage_query.scalar() or 0
-    alerts = alerts_query.scalar() or 0
+
+@router.get("/dashboard")
+def dashboard(db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("institutions.view"))):
+    # Institutions grouped by status (real DB)
+    inst_q = db.query(Institution)
+    total_institutions = inst_q.count()
+    status_breakdown = dict(db.query(Institution.status, func.count(Institution.id)).group_by(Institution.status).all())
+
+    users_total = db.query(func.count(User.id)).scalar() or 0
+    clients_total = db.query(func.count(Client.id)).scalar() or 0
+    cases_total = db.query(func.count(Case.id)).scalar() or 0
+
+    subscriptions_breakdown = dict(db.query(InstitutionSubscription.status, func.count(InstitutionSubscription.id)).group_by(InstitutionSubscription.status).all())
+    subscriptions_total = sum(subscriptions_breakdown.values())
+
+    # Revenue: confirmed only. Exclude pending/failed.
+    revenue = None
+    if _can_view_financials(current):
+        confirmed_subscription = db.query(func.coalesce(func.sum(SubscriptionPayment.amount), 0)).filter(SubscriptionPayment.status.in_(["Paid", "Confirmed", "Completed", "Success"])).scalar() or 0
+        confirmed_invoice = db.query(func.coalesce(func.sum(Payment.amount), 0)).filter(Payment.status.in_(["Verified", "Paid", "Confirmed", "Completed", "Success"])).scalar() or 0
+        revenue = {
+            "confirmed_subscription_revenue": float(confirmed_subscription),
+            "confirmed_invoice_payments": float(confirmed_invoice),
+            "confirmed_total": float(confirmed_subscription + confirmed_invoice),
+            "currency_note": "Amounts reflect confirmed payment records only; pending/failed payments excluded.",
+        }
+
+    # System health: actual checks
+    health_checks = {}
+    overall = "healthy"
+    try:
+        db.execute(sa_text("SELECT 1"))
+        health_checks["database"] = {"status": "ok"}
+    except Exception as e:
+        health_checks["database"] = {"status": "error", "detail": str(type(e).__name__)}
+        overall = "degraded"
+    # These integrations are not live-checked here; report unknown honestly.
+    health_checks["storage"] = {"status": "unknown", "detail": "No active storage health probe configured."}
+    health_checks["notifications"] = {"status": "unknown", "detail": "External notification delivery not configured/probed."}
+    if any(v.get("status") == "error" for v in health_checks.values()):
+        overall = "degraded"
+
+    alerts_total = db.query(func.count(SecurityEvent.id)).filter(SecurityEvent.severity.in_(["HIGH", "CRITICAL"])).scalar() or 0
+    recent_alerts = db.query(SecurityEvent).filter(SecurityEvent.severity.in_(["HIGH", "CRITICAL"])).order_by(SecurityEvent.created_at.desc()).limit(10).all()
+
     return {
-        "total_institutions": institutions,
-        "status_breakdown": breakdown,
-        "total_users": users,
-        "total_cases": cases,
-        "litigation_cases": litigation,
-        "non_litigation_cases": non_litigation,
-        "total_documents": documents,
-        "storage_bytes": int(storage),
-        "security_alerts": alerts,
+        "total_institutions": total_institutions,
+        "institutions_by_status": status_breakdown,
+        "status_breakdown": status_breakdown,  # backward compat
+        "total_users": users_total,
+        "total_clients": clients_total,
+        "total_cases": cases_total,
+        "subscriptions": {
+            "total": subscriptions_total,
+            "by_status": subscriptions_breakdown,
+        },
+        "revenue": revenue,
+        "system_health": {
+            "overall": overall,
+            "checks": health_checks,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        },
+        "alerts": {
+            "total": alerts_total,
+            "recent": [
+                {"id": a.id, "event_type": a.event_type, "severity": a.severity, "created_at": a.created_at}
+                for a in recent_alerts
+            ],
+        },
+        "security_alerts": alerts_total,  # backward compat
+        # legacy fields kept for existing frontend
+        "litigation_cases": db.query(func.count(Case.id)).filter(Case.category == "litigation").scalar() or 0,
+        "non_litigation_cases": db.query(func.count(Case.id)).filter(Case.category == "non_litigation").scalar() or 0,
+        "total_documents": db.query(func.count(Document.id)).scalar() or 0,
+        "storage_bytes": int(db.query(func.coalesce(func.sum(Document.size_bytes), 0)).scalar() or 0),
     }
 
 
@@ -112,6 +153,12 @@ def create_user(
     role = db.query(Role).filter(Role.code == payload.role_code).first()
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
+    # Prevent institution admins from assigning system-wide administrative roles (SRS 8.1/8.3)
+    from app.core.permissions import is_system_admin_role, SYSTEM_ADMIN_ROLES
+    if is_system_admin_role(payload.role_code):
+        if not current.is_superadmin and not any(r in SYSTEM_ADMIN_ROLES for r in current.role_codes):
+            raise HTTPException(status_code=403, detail="System administrator role required to assign system roles")
+        raise HTTPException(status_code=403, detail="System administrative roles must be assigned via the protected role-change workflow")
     user = User(
         email=payload.email,
         full_name=payload.full_name,
@@ -278,6 +325,139 @@ def update_ticket(
     db.commit()
     return {"id": ticket.id, "status": ticket.status}
 
+
+
+# --------------------------------------------------------------------------- #
+# Administrative role changes (SRS 8.1.3) - strong auth + audit
+# --------------------------------------------------------------------------- #
+
+def _role_change_destination(admin_id: UUID, target_user_id: UUID, new_role_code: str) -> str:
+    return f"rolechange:{admin_id}:{target_user_id}:{new_role_code}"
+
+
+@router.post("/users/{user_id}/role-change/request")
+def request_admin_role_change(
+    user_id: UUID,
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_system_permission("settings.manage")),
+):
+    """Step 1: re-authenticate (password) and issue OTP for administrative role change."""
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    new_role_code = (payload.get("new_role_code") or "").strip()
+    password = payload.get("password") or ""
+    if not new_role_code:
+        raise HTTPException(status_code=422, detail="new_role_code is required")
+    from app.core.permissions import is_system_admin_role, SYSTEM_ADMIN_ROLES
+    if not is_system_admin_role(new_role_code) and new_role_code != "NONE":
+        raise HTTPException(status_code=422, detail="Only system administrative roles can be assigned here")
+    # Prevent non-superadmin from assigning SUPER_ADMIN
+    if new_role_code == "SUPER_ADMIN" and not current.is_superadmin:
+        raise HTTPException(status_code=403, detail="Only Super Administrator can assign Super Administrator role")
+    # Re-authentication
+    admin_user = db.query(User).filter(User.id == current.id).first()
+    if not admin_user or not verify_password(password, admin_user.password_hash):
+        write_audit(db, current, "ADMIN_ROLE_CHANGE_AUTH_FAILED", request, "user", target.id,
+                    details={"reason": "password_reauth_failed", "requested_role": new_role_code})
+        db.commit()
+        raise HTTPException(status_code=401, detail="Re-authentication failed")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    destination = _role_change_destination(current.id, target.id, new_role_code)
+    # invalidate previous unused OTPs for same action
+    db.query(OtpCode).filter(OtpCode.destination == destination, OtpCode.purpose == "role_change", OtpCode.consumed_at.is_(None)).delete()
+    db.add(OtpCode(
+        destination=destination,
+        code_hash=_sha256(code),
+        purpose="role_change",
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+    ))
+    write_audit(db, current, "ADMIN_ROLE_CHANGE_OTP_ISSUED", request, "user", target.id,
+                details={"target_user_id": str(target.id), "previous_role": target.system_admin_role_code,
+                         "requested_role": new_role_code, "auth_confirmation": "password_verified"})
+    db.commit()
+    result = {"status": "otp_required", "target_user_id": str(target.id), "requested_role": new_role_code}
+    from app.core.config import DEBUG, ENVIRONMENT
+    if DEBUG and ENVIRONMENT == "development":
+        result["dev_otp"] = code
+    return result
+
+
+@router.post("/users/{user_id}/role-change/confirm")
+def confirm_admin_role_change(
+    user_id: UUID,
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_system_permission("settings.manage")),
+):
+    """Step 2: verify OTP and apply administrative role change (SRS 8.1.3)."""
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    new_role_code = (payload.get("new_role_code") or "").strip()
+    otp = (payload.get("otp") or "").strip()
+    if not new_role_code or not otp:
+        raise HTTPException(status_code=422, detail="new_role_code and otp are required")
+    from app.core.permissions import is_system_admin_role
+    if not is_system_admin_role(new_role_code) and new_role_code != "NONE":
+        raise HTTPException(status_code=422, detail="Only system administrative roles can be assigned here")
+    if new_role_code == "SUPER_ADMIN" and not current.is_superadmin:
+        raise HTTPException(status_code=403, detail="Only Super Administrator can assign Super Administrator role")
+
+    destination = _role_change_destination(current.id, target.id, new_role_code)
+    record = db.query(OtpCode).filter(
+        OtpCode.destination == destination,
+        OtpCode.purpose == "role_change",
+        OtpCode.consumed_at.is_(None),
+    ).order_by(OtpCode.created_at.desc()).first()
+    if not record:
+        raise HTTPException(status_code=400, detail="No pending role change request")
+    if record.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="OTP expired")
+    if record.attempts >= 5:
+        raise HTTPException(status_code=429, detail="Too many OTP attempts")
+    if _sha256(otp) != record.code_hash:
+        record.attempts += 1
+        write_audit(db, current, "ADMIN_ROLE_CHANGE_OTP_FAILED", request, "user", target.id,
+                    details={"target_user_id": str(target.id), "requested_role": new_role_code, "attempts": record.attempts})
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid OTP")
+
+    previous_role = target.system_admin_role_code
+    previous_is_superadmin = target.is_superadmin
+    if new_role_code == "NONE":
+        target.system_admin_role_code = None
+        # do not remove is_superadmin flag automatically except if it was SUPER_ADMIN role assignment; keep conservative
+        if previous_role == "SUPER_ADMIN":
+            target.is_superadmin = False
+    elif new_role_code == "SUPER_ADMIN":
+        target.system_admin_role_code = "SUPER_ADMIN"
+        target.is_superadmin = True
+    else:
+        target.system_admin_role_code = new_role_code
+        if previous_role == "SUPER_ADMIN" and not previous_is_superadmin:
+            pass
+        # if demoting from super admin role code, only clear flag when explicitly changed
+        if previous_role == "SUPER_ADMIN":
+            target.is_superadmin = False
+
+    record.consumed_at = datetime.now(timezone.utc)
+    write_audit(db, current, "ADMIN_ROLE_CHANGED", request, "user", target.id,
+                details={
+                    "target_user_id": str(target.id),
+                    "previous_role": previous_role,
+                    "new_role": target.system_admin_role_code,
+                    "previous_is_superadmin": previous_is_superadmin,
+                    "new_is_superadmin": target.is_superadmin,
+                    "auth_confirmation": "password_and_otp_verified",
+                    "actor_user_id": str(current.id),
+                })
+    db.commit()
+    return {"status": "ok", "target_user_id": str(target.id), "previous_role": previous_role, "new_role": target.system_admin_role_code}
 
 # --------------------------------------------------------------------------- #
 # Staff case-category restrictions (SRS 4 D2)
@@ -524,3 +704,65 @@ def reassign_staff_cases(staff_id: UUID, payload: dict, request: Request, db: Se
     write_audit(db, current, "STAFF_CASES_REASSIGNED", request, "staff", staff.id, details={"to": str(new_staff.id), "case_ids": reassigned})
     db.commit()
     return {"reassigned_count": len(reassigned), "case_ids": reassigned}
+
+# --------------------------------------------------------------------------- #
+# Exceptional privileged-content access (SRS 8.3) - metadata only by default
+# --------------------------------------------------------------------------- #
+
+@router.post("/exceptional-access/grants", status_code=201)
+def create_exceptional_access_grant(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("settings.manage"))):
+    """Grant exceptional access to privileged case content metadata. Requires documented purpose."""
+    purpose = (payload.get("purpose") or "").strip()
+    admin_user_id = payload.get("admin_user_id")
+    institution_id = payload.get("institution_id")
+    case_id = payload.get("case_id")
+    scope = (payload.get("scope") or "metadata").strip()
+    if not purpose:
+        raise HTTPException(status_code=422, detail="purpose is required")
+    if not admin_user_id:
+        raise HTTPException(status_code=422, detail="admin_user_id is required")
+    if not institution_id:
+        raise HTTPException(status_code=422, detail="institution_id is required")
+    if scope != "metadata":
+        # SRS 8.3 allows exceptional access with specific permission + audit, but default is no access.
+        # Keep scope constrained to metadata unless explicitly expanded by future approved workflow.
+        raise HTTPException(status_code=422, detail="Only metadata scope is supported by this controlled workflow")
+    grant = ExceptionalCaseAccessGrant(
+        institution_id=UUID(str(institution_id)) if institution_id else None,
+        case_id=UUID(str(case_id)) if case_id else None,
+        admin_user_id=UUID(str(admin_user_id)),
+        granted_by=current.id,
+        purpose=purpose,
+        permission_code="case.privileged_metadata",
+        scope=scope,
+        status="Approved",
+    )
+    db.add(grant)
+    db.flush()
+    write_audit(db, current, "EXCEPTIONAL_ACCESS_GRANTED", request, "exceptional_case_access_grant", grant.id,
+                details={"admin_user_id": str(grant.admin_user_id), "institution_id": str(grant.institution_id) if grant.institution_id else None,
+                         "case_id": str(grant.case_id) if grant.case_id else None, "purpose": purpose, "scope": scope})
+    db.commit()
+    return {"id": grant.id, "status": grant.status}
+
+
+@router.get("/exceptional-access/grants")
+def list_exceptional_access_grants(db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("audit.view"))):
+    rows = db.query(ExceptionalCaseAccessGrant).order_by(ExceptionalCaseAccessGrant.created_at.desc()).limit(200).all()
+    return [{
+        "id": r.id, "institution_id": r.institution_id, "case_id": r.case_id, "admin_user_id": r.admin_user_id,
+        "granted_by": r.granted_by, "purpose": r.purpose, "scope": r.scope, "status": r.status,
+        "expires_at": r.expires_at, "created_at": r.created_at
+    } for r in rows]
+
+
+@router.post("/exceptional-access/grants/{grant_id}/revoke")
+def revoke_exceptional_access_grant(grant_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("settings.manage"))):
+    row = db.query(ExceptionalCaseAccessGrant).filter(ExceptionalCaseAccessGrant.id == grant_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Grant not found")
+    row.status = "Revoked"
+    write_audit(db, current, "EXCEPTIONAL_ACCESS_REVOKED", request, "exceptional_case_access_grant", row.id,
+                details={"admin_user_id": str(row.admin_user_id), "case_id": str(row.case_id) if row.case_id else None})
+    db.commit()
+    return {"id": row.id, "status": row.status}

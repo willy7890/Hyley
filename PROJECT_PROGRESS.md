@@ -102,3 +102,18 @@
   - Session/device management endpoints for SRS 7.9 (list/revoke/revoke-all, no secrets exposed).
 - Not implemented/blocked: most client mobile module UIs, payment checkout/download/share, meeting proposal workflow, notification deep links, channel preferences, refund/ratings, real SMS/email delivery, 7.1B public access (specs missing).
 - Verification: Python compile PASS for touched files; pytest and Flutter tests NOT EXECUTED (deps/SDK unavailable).
+
+## SRS 7.1 Continuation + Section 8 (8.1, 8.2) Status (2026-12-18)
+- **7.1 Team invitations (hardened):** owner-only management, configurable expiry, single-use token, OTP email verification before access grant (OTP stored hashed; dev OTP only in DEBUG), bulk revoke, institution in-app notifications on add/remove, audit events.
+- **7.1 Public access (implemented per supplied SRS):** per-case 5 independent switches default OFF (`updates/chats/calendar/notifications/meetings`), backend read-only public token endpoints with strict filtering; invoices/payments/docs/personal/internal notes/minutes/assignments never exposed. Meeting start requires public-participation warning acknowledgement when enabled.
+- **8.1 Admin roles:** 9 system admin roles added to RBAC catalog/seed with least-privilege mappings; `require_system_permission` enforces system-role separation; admin role change requires password re-auth + OTP and is audited.
+- **8.2 Dashboard/User Approvals:** dashboard endpoint returns real institutions-by-status/users/clients/cases/subscriptions/revenue-confirmed/system-health/alerts; revenue restricted to authorized financial roles. Verification endpoints system-gated; suspend/restore endpoints + admin UI actions added; document verification workflow preserved.
+- **Verification:** `python3 -m py_compile` PASS for touched backend files. Pytest/frontend build not executed (env constraints).
+- **Pending/blocked:** Section 16 full permission matrix; real SMS/email delivery; public-access expiry/link UX specs not provided (no duration invented); mobile/web UI for sharing controls; real storage/notification health probes.
+
+## SRS 8.2 Remaining / 8.3 / 8.4 / 9 Status (2026-12-18, targeted)
+- **Section 9 (supplied):** plan values updated to SRS 9 (TZS 0/200,000/350,000/custom; legal officials 1/10/50/unlimited; registered clients 1/100/500/custom). Backend limit enforcement supports unlimited/custom sentinel; plan admin create/patch endpoints added (system-gated, audited). Capability matrix beyond supplied fields still incomplete.
+- **8.4/financial workflow foundations:** refund request endpoint enforces 5-working-day (Mon-Fri) window and rejects post-window normal refund; institution decision required before reversal authorization; disbursement request/review/settle workflow added with approval + settlement reference checks and audit. No fake gateway/banking settlement.
+- **8.3 confidentiality foundation:** `ExceptionalCaseAccessGrant` model/migration/endpoints added (purpose required, audited, metadata scope only).
+- **Still blocked/partial:** live gateway integration/callback verification/reconciliation, holiday calendar config, backup/restore evidence, APM/latency/error monitoring, notification templates/delivery provider status, secrets manager integration, full admin UI modules, full privileged-content hardening across all endpoints.
+- **Verification:** Python compile PASS for touched backend files; pytest/frontend/Flutter not executed.

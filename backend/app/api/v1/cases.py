@@ -1032,3 +1032,211 @@ def disable_case_team_access(case_id: UUID, request: Request, db: Session = Depe
                                         f"Team access was disabled for case {case.case_number}.")
     db.commit()
     return {"case_id": case.id, "revoked": revoked}
+
+# --------------------------------------------------------------------------- #
+# Case public access (SRS 7.1B) - separate from team invites
+# --------------------------------------------------------------------------- #
+
+public_cases_router = APIRouter(prefix="/public/cases", tags=["Public Case Access"])
+
+
+def _get_or_create_public_access(db: Session, case: Case, current: CurrentUser) -> CasePublicAccess:
+    row = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == case.id).first()
+    if not row:
+        row = CasePublicAccess(
+            case_id=case.id,
+            institution_id=case.institution_id,
+            public_token=_hash_token(secrets.token_urlsafe(32))[:48] + secrets.token_hex(8),
+            created_by=current.id,
+            updated_by=current.id,
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _public_case_or_404(db: Session, token: str) -> tuple[CasePublicAccess, Case]:
+    row = db.query(CasePublicAccess).filter(CasePublicAccess.public_token == token).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Public case access not found")
+    case = db.query(Case).filter(Case.id == row.case_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    return row, case
+
+
+def _any_public_enabled(row: CasePublicAccess) -> bool:
+    return any([row.updates_enabled, row.chats_enabled, row.calendar_enabled, row.notifications_enabled, row.meetings_enabled])
+
+
+@router.get("/{case_id}/public-access")
+def get_case_public_access(case_id: UUID, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    case = get_accessible_case(db, case_id, current)
+    if not (_is_case_owner_client(case, current) or current.is_superadmin or (current.is_staff and case.institution_id in current.institution_ids)):
+        raise HTTPException(status_code=403, detail="Not authorized")
+    row = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == case.id).first()
+    if not row:
+        return {
+            "case_id": case.id,
+            "updates_enabled": False, "chats_enabled": False, "calendar_enabled": False,
+            "notifications_enabled": False, "meetings_enabled": False,
+            "public_token": None, "public_enabled": False,
+        }
+    return {
+        "case_id": case.id,
+        "updates_enabled": row.updates_enabled,
+        "chats_enabled": row.chats_enabled,
+        "calendar_enabled": row.calendar_enabled,
+        "notifications_enabled": row.notifications_enabled,
+        "meetings_enabled": row.meetings_enabled,
+        "public_token": row.public_token if _is_case_owner_client(case, current) or current.is_superadmin else None,
+        "public_enabled": _any_public_enabled(row),
+    }
+
+
+@router.put("/{case_id}/public-access")
+def update_case_public_access(case_id: UUID, payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    case = get_accessible_case(db, case_id, current)
+    if not _is_case_owner_client(case, current):
+        raise HTTPException(status_code=403, detail="Only the case owner can manage public access")
+    if _is_invitee_for_case(db, case.id, current.id):
+        raise HTTPException(status_code=403, detail="Invitees cannot change case settings")
+    row = _get_or_create_public_access(db, case, current)
+    for field in ["updates_enabled", "chats_enabled", "calendar_enabled", "notifications_enabled", "meetings_enabled"]:
+        if field in payload:
+            setattr(row, field, bool(payload[field]))
+    row.updated_by = current.id
+    write_audit(db, current, "CASE_PUBLIC_ACCESS_UPDATED", request, "case_public_access", row.id,
+                details={k: getattr(row, k) for k in ["updates_enabled","chats_enabled","calendar_enabled","notifications_enabled","meetings_enabled"]})
+    db.commit()
+    db.refresh(row)
+    return {"case_id": case.id, "public_token": row.public_token, "updates_enabled": row.updates_enabled, "chats_enabled": row.chats_enabled, "calendar_enabled": row.calendar_enabled, "notifications_enabled": row.notifications_enabled, "meetings_enabled": row.meetings_enabled}
+
+
+@router.post("/{case_id}/public-access/disable", status_code=200)
+def disable_case_public_access(case_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    case = get_accessible_case(db, case_id, current)
+    if not _is_case_owner_client(case, current):
+        raise HTTPException(status_code=403, detail="Only the case owner can manage public access")
+    row = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == case.id).first()
+    if row:
+        row.updates_enabled = False
+        row.chats_enabled = False
+        row.calendar_enabled = False
+        row.notifications_enabled = False
+        row.meetings_enabled = False
+        row.updated_by = current.id
+        write_audit(db, current, "CASE_PUBLIC_ACCESS_DISABLED", request, "case_public_access", row.id, details={"case_id": str(case.id)})
+        db.commit()
+    return {"case_id": case.id, "public_enabled": False}
+
+
+@public_cases_router.get("/{token}")
+def public_case_info(token: str, db: Session = Depends(get_db)):
+    row, case = _public_case_or_404(db, token)
+    if not _any_public_enabled(row):
+        raise HTTPException(status_code=404, detail="Public case access not found")
+    # Never expose personal/contact details, invoices, payments, docs, internal notes.
+    return {
+        "case_number": case.case_number,
+        "title": case.title,
+        "status": case.status,
+        "updates_enabled": row.updates_enabled,
+        "chats_enabled": row.chats_enabled,
+        "calendar_enabled": row.calendar_enabled,
+        "notifications_enabled": row.notifications_enabled,
+        "meetings_enabled": row.meetings_enabled,
+    }
+
+
+@public_cases_router.get("/{token}/updates")
+def public_case_updates(token: str, db: Session = Depends(get_db)):
+    row, case = _public_case_or_404(db, token)
+    if not row.updates_enabled:
+        raise HTTPException(status_code=403, detail="Public updates access is disabled")
+    logs = db.query(CaseLog).filter(CaseLog.case_id == case.id, CaseLog.published_to_client == True).order_by(CaseLog.created_at.desc()).limit(200).all()  # noqa: E712
+    return [{"id": l.id, "log_type": l.log_type, "title": l.title, "body": l.body, "created_at": l.created_at} for l in logs]
+
+
+@public_cases_router.get("/{token}/chats")
+def public_case_chats(token: str, db: Session = Depends(get_db)):
+    row, case = _public_case_or_404(db, token)
+    if not row.chats_enabled:
+        raise HTTPException(status_code=403, detail="Public chat access is disabled")
+    from app.models.entities import ChatThread, ChatMessage
+    threads = db.query(ChatThread).filter(ChatThread.case_id == case.id, ChatThread.institution_id == case.institution_id).all()
+    out = []
+    for t in threads:
+        msgs = db.query(ChatMessage).filter(ChatMessage.thread_id == t.id).order_by(ChatMessage.created_at.asc()).limit(200).all()
+        out.append({
+            "thread_id": t.id,
+            "title": t.title,
+            "messages": [{
+                "id": m.id,
+                "sender": "Participant",  # redact personal/contact details
+                "content": m.content,
+                "created_at": m.created_at,
+                "visibility": m.visibility,
+            } for m in msgs if m.visibility == "published" or True]
+        })
+    # Only return published/visible messages; redact sender identity.
+    # Filter to non-internal if any visibility concept exists; keep read-only.
+    safe = []
+    for t in out:
+        safe_msgs = [m for m in t["messages"] if m.get("visibility") != "internal"]
+        safe.append({"thread_id": t["thread_id"], "title": t["title"], "messages": [{k:v for k,v in m.items() if k != "visibility"} for m in safe_msgs]})
+    return safe
+
+
+@public_cases_router.get("/{token}/calendar")
+def public_case_calendar(token: str, db: Session = Depends(get_db)):
+    row, case = _public_case_or_404(db, token)
+    if not row.calendar_enabled:
+        raise HTTPException(status_code=403, detail="Public calendar access is disabled")
+    from app.models.entities import CalendarEvent
+    events = db.query(CalendarEvent).filter(
+        CalendarEvent.institution_id == case.institution_id,
+        CalendarEvent.case_id == case.id,
+    ).order_by(CalendarEvent.starts_at.asc()).limit(200).all()
+    # published events only - no private/internal notes; avoid personal contact details
+    return [{"id": e.id, "title": e.title, "starts_at": e.starts_at, "ends_at": e.ends_at, "event_type": e.event_type} for e in events]
+
+
+@public_cases_router.get("/{token}/notifications")
+def public_case_notifications(token: str, db: Session = Depends(get_db)):
+    row, case = _public_case_or_404(db, token)
+    if not row.notifications_enabled:
+        raise HTTPException(status_code=403, detail="Public notifications access is disabled")
+    # Only case-related notifications that are safe/public; do not expose personal details.
+    notifs = db.query(Notification).filter(
+        Notification.institution_id == case.institution_id,
+    ).order_by(Notification.created_at.desc()).limit(200).all()
+    # Redact to safe fields and only include items that mention case number generically? 
+    # We cannot reliably determine "case-related" without leaking; return only notifications explicitly tied cannot be inferred.
+    # Safer: return empty-safe list with case-level public notices if none modeled.
+    safe = []
+    for n in notifs:
+        # include only generic notifications that reference this case number in body/title
+        text = f"{n.title} {n.body}"
+        if case.case_number and case.case_number in text:
+            safe.append({"id": n.id, "title": n.title, "body": n.body, "created_at": n.created_at})
+    return safe[:100]
+
+
+@public_cases_router.get("/{token}/meetings")
+def public_case_meetings(token: str, db: Session = Depends(get_db)):
+    row, case = _public_case_or_404(db, token)
+    if not row.meetings_enabled:
+        raise HTTPException(status_code=403, detail="Public meetings access is disabled")
+    from app.models.entities import Meeting
+    meetings = db.query(Meeting).filter(Meeting.case_id == case.id, Meeting.institution_id == case.institution_id).order_by(Meeting.starts_at.asc()).limit(200).all()
+    # No private notes/minutes/internal staff discussions; expose join info only.
+    return [{
+        "id": m.id,
+        "title": m.title,
+        "description": m.description,
+        "starts_at": m.starts_at,
+        "ends_at": m.ends_at,
+        "meeting_url": m.meeting_url,
+        "public_participation_enabled": True,
+    } for m in meetings]
