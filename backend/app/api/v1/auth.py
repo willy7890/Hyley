@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
@@ -245,3 +245,37 @@ def me(current: CurrentUser = Depends(get_current_user)):
         is_superadmin=current.is_superadmin,
         platform=current.platform,
     )
+
+@router.get("/sessions")
+def list_sessions(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """List active sessions/devices for current user (SRS 7.9). No secrets returned."""
+    rows = db.query(Session).filter(Session.user_id == current.id).order_by(Session.created_at.desc()).all()
+    return [{
+        "id": s.id,
+        "platform": s.platform,
+        "user_agent": s.user_agent,
+        "ip_address": s.ip_address,
+        "created_at": s.created_at,
+        "expires_at": s.expires_at,
+        "revoked_at": s.revoked_at,
+        "current": s.access_jti == current.jti,
+    } for s in rows]
+
+
+@router.post("/sessions/{session_id}/revoke", status_code=204)
+def revoke_session(session_id: UUID, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    row = db.query(Session).filter(Session.id == session_id, Session.user_id == current.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if row.revoked_at is None:
+        row.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+    return None
+
+
+@router.post("/sessions/revoke-all", status_code=204)
+def revoke_all_sessions(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    now = datetime.now(timezone.utc)
+    db.query(Session).filter(Session.user_id == current.id, Session.revoked_at.is_(None)).update({"revoked_at": now})
+    db.commit()
+    return None

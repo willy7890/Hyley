@@ -17,7 +17,7 @@ from app.core.deps import (
 )
 from app.core.security import get_password_hash
 from app.api.v1.finance import enforce_limit
-from app.models.entities import Case, CaseAssignment, CaseClient, CaseLog, CaseViewPreference, Client, Institution, Notification, Staff, User, StaffCaseCategory
+from app.models.entities import Case, CaseAccessInvitation, CaseAssignment, CaseClient, CaseLog, CasePublicAccess, CaseViewPreference, Client, Institution, Notification, Staff, User, StaffCaseCategory
 from app.schemas import (
     AssignmentCreate,
     CaseCreate,
@@ -705,3 +705,330 @@ def archive_case(
                             type="in_app"))
     db.commit()
     return {"id": case.id, "status": case.status}
+
+# --------------------------------------------------------------------------- #
+# Case access sharing (SRS 7.1A) - client-managed, case-scoped
+# --------------------------------------------------------------------------- #
+
+def _invite_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _hash_token(token: str) -> str:
+    import hashlib
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _invite_expiry():
+    from app.core.config import CASE_INVITE_EXPIRY_HOURS
+    return datetime.now(timezone.utc) + timedelta(hours=max(1, int(CASE_INVITE_EXPIRY_HOURS)))
+
+
+def _is_case_owner_client(case: Case, current: CurrentUser) -> bool:
+    return bool(current.is_client and case.client and case.client.user_id == current.id)
+
+
+def _is_invitee_for_case(db: Session, case_id: UUID, user_id: UUID) -> bool:
+    return db.query(CaseAccessInvitation).filter(
+        CaseAccessInvitation.case_id == case_id,
+        CaseAccessInvitation.accepted_by_user_id == user_id,
+        CaseAccessInvitation.status == "Accepted",
+    ).first() is not None
+
+
+def _notify_institution_case_access(db: Session, case: Case, title: str, body: str) -> None:
+    staff_users = db.query(User.id).join(Staff, Staff.user_id == User.id).filter(
+        Staff.institution_id == case.institution_id,
+        Staff.is_active == True,  # noqa: E712
+    ).all()
+    seen = set()
+    for (uid,) in staff_users:
+        if uid in seen:
+            continue
+        seen.add(uid)
+        db.add(Notification(user_id=uid, institution_id=case.institution_id, title=title, body=body, type="in_app"))
+
+
+def _mask_email(email: str) -> str:
+    try:
+        name, domain = email.split("@", 1)
+        if len(name) <= 2:
+            masked = name[:1] + "***"
+        else:
+            masked = name[:2] + "***"
+        return f"{masked}@{domain}"
+    except Exception:
+        return "***"
+
+
+def _generate_otp_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _issue_invite_acceptance_otp(inv: CaseAccessInvitation) -> str:
+    code = _generate_otp_code()
+    inv.otp_hash = _hash_token(code)
+    inv.otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    inv.otp_attempts = 0
+    inv.otp_verified_at = None
+    return code
+
+
+@router.get("/{case_id}/team-invites")
+def list_case_team_invites(case_id: UUID, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    case = get_accessible_case(db, case_id, current)
+    if not (current.is_client or current.is_staff or current.is_superadmin):
+        raise HTTPException(status_code=403, detail="Not authorized")
+    # Clients can only see invites for cases they own; staff/superadmin see institution case invites.
+    q = db.query(CaseAccessInvitation).filter(CaseAccessInvitation.case_id == case.id)
+    if current.is_client and not current.is_staff and not current.is_superadmin:
+        if not _is_case_owner_client(case, current):
+            raise HTTPException(status_code=403, detail="Only the case owner can view team invitations")
+        q = q.filter(CaseAccessInvitation.invited_by_user_id == current.id)
+    items = q.order_by(CaseAccessInvitation.created_at.desc()).all()
+    now = datetime.now(timezone.utc)
+    return [{
+        "id": i.id,
+        "case_id": i.case_id,
+        "invitee_email": i.invitee_email,
+        "invitee_email_masked": _mask_email(i.invitee_email),
+        "status": "Expired" if (i.status == "Pending" and i.expires_at < now) else i.status,
+        "access_active": i.status == "Accepted",
+        "expires_at": i.expires_at,
+        "accepted_at": i.accepted_at,
+        "revoked_at": i.revoked_at,
+        "otp_verified_at": i.otp_verified_at,
+        "created_at": i.created_at,
+        "invited_by_user_id": i.invited_by_user_id,
+    } for i in items]
+
+
+@router.post("/{case_id}/team-invites", status_code=201)
+def create_case_team_invites(case_id: UUID, payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Only clients can invite team access")
+    case = get_accessible_case(db, case_id, current)
+    if not _is_case_owner_client(case, current):
+        raise HTTPException(status_code=403, detail="Only the case owner can invite team access")
+    if _is_invitee_for_case(db, case.id, current.id):
+        raise HTTPException(status_code=403, detail="Invitees cannot invite other people")
+    emails = payload.get("emails") or []
+    if not isinstance(emails, list) or not emails:
+        raise HTTPException(status_code=422, detail="emails list is required")
+    created = []
+    for raw in emails[:20]:
+        email = str(raw).strip().lower()
+        if not email or "@" not in email:
+            continue
+        # prevent conflicting duplicate pending invite
+        existing = db.query(CaseAccessInvitation).filter(
+            CaseAccessInvitation.case_id == case.id,
+            CaseAccessInvitation.invitee_email == email,
+            CaseAccessInvitation.status == "Pending",
+            CaseAccessInvitation.expires_at > datetime.now(timezone.utc),
+        ).first()
+        if existing:
+            created.append({"email": email, "status": "already_pending", "invite_id": existing.id})
+            continue
+        token = _invite_token()
+        inv = CaseAccessInvitation(
+            case_id=case.id,
+            institution_id=case.institution_id,
+            invited_by_user_id=current.id,
+            invitee_email=email,
+            token_hash=_hash_token(token),
+            status="Pending",
+            expires_at=_invite_expiry(),
+        )
+        db.add(inv)
+        db.flush()
+        write_audit(db, current, "CASE_TEAM_INVITE_CREATED", request, "case_access_invitation", inv.id,
+                    details={"case_id": str(case.id), "invitee_email": email})
+        # Delivery is integration-dependent; do not fake email send.
+        item = {"email": email, "status": "pending", "invite_id": inv.id, "expires_at": inv.expires_at}
+        from app.core.config import DEBUG, ENVIRONMENT
+        if DEBUG and ENVIRONMENT == "development":
+            item["invite_token"] = token
+        created.append(item)
+    db.commit()
+    return {"case_id": case.id, "invitations": created}
+
+
+@router.post("/team-invites/accept")
+def accept_case_team_invite(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    token = (payload.get("token") or "").strip()
+    if not token:
+        raise HTTPException(status_code=422, detail="token is required")
+    inv = db.query(CaseAccessInvitation).filter(CaseAccessInvitation.token_hash == _hash_token(token)).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if inv.status == "Revoked":
+        raise HTTPException(status_code=403, detail="Invitation revoked")
+    if inv.status == "Accepted" or inv.token_used_at is not None:
+        raise HTTPException(status_code=409, detail="Invitation link has already been used")
+    if inv.expires_at < datetime.now(timezone.utc):
+        inv.status = "Expired"
+        db.commit()
+        raise HTTPException(status_code=410, detail="Invitation expired")
+    # Invitee must explicitly accept; bind acceptance to authenticated user email.
+    if not current.email or inv.invitee_email.lower() != current.email.lower():
+        raise HTTPException(status_code=403, detail="Invitation is not for this account")
+    # SRS 7.1: verify invitee email using OTP before access is granted.
+    code = _issue_invite_acceptance_otp(inv)
+    write_audit(db, current, "CASE_TEAM_INVITE_ACCEPTANCE_OTP_ISSUED", request, "case_access_invitation", inv.id,
+                details={"case_id": str(inv.case_id), "invitee_email": inv.invitee_email})
+    db.commit()
+    result = {"status": "otp_required", "invitation_id": inv.id, "case_id": inv.case_id, "expires_at": inv.otp_expires_at}
+    from app.core.config import DEBUG, ENVIRONMENT
+    if DEBUG and ENVIRONMENT == "development":
+        result["dev_otp"] = code
+    return result
+
+
+@router.post("/team-invites/accept/verify-otp")
+def verify_case_team_invite_otp(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    token = (payload.get("token") or "").strip()
+    otp = (payload.get("otp") or "").strip()
+    if not token or not otp:
+        raise HTTPException(status_code=422, detail="token and otp are required")
+    inv = db.query(CaseAccessInvitation).filter(CaseAccessInvitation.token_hash == _hash_token(token)).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if inv.status == "Revoked":
+        raise HTTPException(status_code=403, detail="Invitation revoked")
+    if inv.status == "Accepted" or inv.token_used_at is not None:
+        raise HTTPException(status_code=409, detail="Invitation link has already been used")
+    if inv.expires_at < datetime.now(timezone.utc):
+        inv.status = "Expired"
+        db.commit()
+        raise HTTPException(status_code=410, detail="Invitation expired")
+    if not current.email or inv.invitee_email.lower() != current.email.lower():
+        raise HTTPException(status_code=403, detail="Invitation is not for this account")
+    if not inv.otp_hash or not inv.otp_expires_at:
+        raise HTTPException(status_code=400, detail="OTP verification not requested")
+    if inv.otp_expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="OTP expired")
+    if inv.otp_attempts >= 5:
+        raise HTTPException(status_code=429, detail="Too many OTP attempts")
+    if _hash_token(otp) != inv.otp_hash:
+        inv.otp_attempts += 1
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid OTP")
+    case = db.query(Case).filter(Case.id == inv.case_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    user = db.query(User).filter(User.id == current.id).first()
+    if user and user not in case.followers:
+        case.followers.append(user)
+    inv.status = "Accepted"
+    inv.accepted_by_user_id = current.id
+    inv.accepted_at = datetime.now(timezone.utc)
+    inv.otp_verified_at = datetime.now(timezone.utc)
+    inv.token_used_at = datetime.now(timezone.utc)
+    inv.otp_hash = None
+    write_audit(db, current, "CASE_TEAM_INVITE_ACCEPTED", request, "case_access_invitation", inv.id,
+                details={"case_id": str(case.id), "otp_verified": True})
+    _notify_institution_case_access(db, case, "Team access added",
+                                    f"A team invitee was granted access to case {case.case_number}.")
+    db.commit()
+    return {"status": "accepted", "case_id": inv.case_id, "institution_id": inv.institution_id}
+
+
+@router.post("/team-invites/{invite_id}/revoke", status_code=200)
+def revoke_case_team_invite(invite_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    inv = db.query(CaseAccessInvitation).filter(CaseAccessInvitation.id == invite_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    case = db.query(Case).filter(Case.id == inv.case_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    # Only inviting client (owner) or staff/superadmin with case access can revoke.
+    if not current.is_superadmin:
+        if current.is_staff:
+            if case.institution_id not in current.institution_ids:
+                raise HTTPException(status_code=403, detail="Not authorized")
+        else:
+            if not _is_case_owner_client(case, current) or inv.invited_by_user_id != current.id:
+                raise HTTPException(status_code=403, detail="Not authorized")
+    if inv.status != "Revoked":
+        was_accepted = inv.status == "Accepted"
+        inv.status = "Revoked"
+        inv.revoked_at = datetime.now(timezone.utc)
+        # Remove follower access granted by this invitee if accepted.
+        if inv.accepted_by_user_id:
+            user = db.query(User).filter(User.id == inv.accepted_by_user_id).first()
+            if user and user in case.followers:
+                case.followers.remove(user)
+        write_audit(db, current, "CASE_TEAM_INVITE_REVOKED", request, "case_access_invitation", inv.id,
+                    details={"case_id": str(case.id), "was_accepted": was_accepted})
+        _notify_institution_case_access(db, case, "Team access removed",
+                                        f"Team access was revoked for case {case.case_number}.")
+        db.commit()
+    return {"id": inv.id, "status": inv.status}
+
+
+@router.post("/{case_id}/team-invites/revoke-bulk", status_code=200)
+def revoke_case_team_invites_bulk(case_id: UUID, payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    case = get_accessible_case(db, case_id, current)
+    if not current.is_superadmin and not _is_case_owner_client(case, current) and not (current.is_staff and case.institution_id in current.institution_ids):
+        raise HTTPException(status_code=403, detail="Not authorized")
+    ids = payload.get("invitation_ids") or []
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(status_code=422, detail="invitation_ids list is required")
+    revoked = 0
+    for raw in ids[:100]:
+        try:
+            inv_id = UUID(str(raw))
+        except Exception:
+            continue
+        inv = db.query(CaseAccessInvitation).filter(CaseAccessInvitation.id == inv_id, CaseAccessInvitation.case_id == case.id).first()
+        if not inv or inv.status == "Revoked":
+            continue
+        if not current.is_superadmin and not current.is_staff:
+            if inv.invited_by_user_id != current.id:
+                continue
+        was_accepted = inv.status == "Accepted"
+        inv.status = "Revoked"
+        inv.revoked_at = datetime.now(timezone.utc)
+        if inv.accepted_by_user_id:
+            user = db.query(User).filter(User.id == inv.accepted_by_user_id).first()
+            if user and user in case.followers:
+                case.followers.remove(user)
+        write_audit(db, current, "CASE_TEAM_INVITE_REVOKED", request, "case_access_invitation", inv.id,
+                    details={"case_id": str(case.id), "bulk": True, "was_accepted": was_accepted})
+        revoked += 1
+    if revoked:
+        _notify_institution_case_access(db, case, "Team access removed",
+                                        f"Team access was revoked for {revoked} invitation(s) on case {case.case_number}.")
+    db.commit()
+    return {"case_id": case.id, "revoked": revoked}
+
+
+@router.post("/{case_id}/team-access/disable", status_code=200)
+def disable_case_team_access(case_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """Switch off team access for a case (SRS 7.1A)."""
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Only clients can manage team access")
+    case = get_accessible_case(db, case_id, current)
+    if not _is_case_owner_client(case, current):
+        raise HTTPException(status_code=403, detail="Only the case owner can manage team access")
+    invites = db.query(CaseAccessInvitation).filter(
+        CaseAccessInvitation.case_id == case.id,
+        CaseAccessInvitation.invited_by_user_id == current.id,
+        CaseAccessInvitation.status.in_(["Pending", "Accepted"]),
+    ).all()
+    revoked = 0
+    for inv in invites:
+        inv.status = "Revoked"
+        inv.revoked_at = datetime.now(timezone.utc)
+        if inv.accepted_by_user_id:
+            user = db.query(User).filter(User.id == inv.accepted_by_user_id).first()
+            if user and user in case.followers:
+                case.followers.remove(user)
+        revoked += 1
+    write_audit(db, current, "CASE_TEAM_ACCESS_DISABLED", request, "case", case.id, details={"revoked": revoked})
+    if revoked:
+        _notify_institution_case_access(db, case, "Team access removed",
+                                        f"Team access was disabled for case {case.case_number}.")
+    db.commit()
+    return {"case_id": case.id, "revoked": revoked}

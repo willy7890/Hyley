@@ -102,3 +102,20 @@
 | No subscription gate for signatures | Missing/incorrect | Added `enforce_feature` and plan-code fallback; seed updated (COMPACT includes signatures) | Implemented (foundation) | `finance.py`, `core/seed.py`, `signatures.py` |
 | No append-only event/checksum evidence | Missing | Added SignatureEvent table and checksum capture on send/completion placeholders | Partially Implemented | `entities.py`, `signatures.py` |
 | Field placement, external links, PDF/certificate generation, reminders, in-person flow | Missing | Not implemented | Missing/Blocked | documented |
+
+## SRS Section 6 — Legal Official Environment (Mobile)
+
+| Gap | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|
+| Mobile app is scaffold only (login + 5 basic screens) | Partial | Audited module-by-module; created Section 6 checklist | Partially Implemented | `mobile/legal_official_app/lib/main.dart`, `docs/requirements/SECTION_6_MOBILE_MODULE_CHECKLIST.md` |
+| Required modules missing (Invoices, Case Register actions, Case Logs, Meetings, Chat, Staff, Notifications, Calendar, Law Search, Subscription, eOffice, Case Tracker, Support) | Missing | No fake UI/integration added; documented gaps/dependencies | Not Implemented/Blocked | code inspection |
+| Android/iOS runtime verification | Unknown | Could not run (Flutter SDK not installed) | Blocked | `flutter` not found |
+
+## SRS Section 7 — Client Environment (Mobile) / 7.1
+
+| Gap | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|
+| Team case-access invitation workflow missing | Missing | Added `CaseAccessInvitation` model, migration, and backend endpoints (create/list/accept/revoke/disable) with audit and token hash/expiry | Partially Implemented | `models/entities.py`, `migrations/versions/f2a3b4c5d6e7_*`, `cases.py` |
+| Session/device management endpoints missing | Partial | Added `/auth/sessions` list, revoke one, revoke all (no secrets) | Partially Implemented | `auth.py` |
+| Client mobile modules mostly scaffold-only | Partial/Missing | Audited and documented; no fake Flutter features added | Partial/Missing | `mobile/client_app/lib/main.dart`, Section 7 checklist |
+| Limited public access (7.1B) specs missing | Unknown | Inspected; no public endpoint added | Blocked/Pending | no public case route |

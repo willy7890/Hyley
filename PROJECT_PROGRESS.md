@@ -94,3 +94,11 @@
 - Not implemented: field placement UI/API workflow, external secure link, signed PDF+certificate generation, reminders/scheduler, in-person signing, real SMS/email delivery, checksum verification endpoint.
 - Verification: Python syntax compile PASS; pytest NOT EXECUTED (deps unavailable).
 - Dependency: SRS 3.18 branding/seal details not provided.
+
+## SRS Section 7 / 7.1 Status (2026-12-18)
+- Audited client mobile scaffold (`mobile/client_app/lib/main.dart`) and backend client-facing endpoints.
+- Implemented backend foundations:
+  - Case team access invitations (model+migration+endpoints) for SRS 7.1A (secure hashed token, expiry, revoke/disable, audit).
+  - Session/device management endpoints for SRS 7.9 (list/revoke/revoke-all, no secrets exposed).
+- Not implemented/blocked: most client mobile module UIs, payment checkout/download/share, meeting proposal workflow, notification deep links, channel preferences, refund/ratings, real SMS/email delivery, 7.1B public access (specs missing).
+- Verification: Python compile PASS for touched files; pytest and Flutter tests NOT EXECUTED (deps/SDK unavailable).
