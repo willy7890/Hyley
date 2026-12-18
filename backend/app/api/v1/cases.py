@@ -50,6 +50,30 @@ def _enforce_case_category_assignment(db: Session, staff: Staff, case: Case) -> 
     if case.category not in allowed:
         raise HTTPException(status_code=403, detail="Staff member is not authorized for this case category")
 
+ALLOWED_CASE_STATUSES = {
+    "Registered", "Invoiced", "Paid (Awaiting Logging)", "Open", "Assigned", "Returned", "Closed", "Archived"
+}
+ALLOWED_CASE_TRANSITIONS = {
+    "Registered": {"Invoiced", "Open", "Closed"},
+    "Invoiced": {"Paid (Awaiting Logging)", "Open", "Closed"},
+    "Paid (Awaiting Logging)": {"Open", "Closed"},
+    "Open": {"Assigned", "Returned", "Closed", "Invoiced"},
+    "Assigned": {"Open", "Returned", "Closed"},
+    "Returned": {"Assigned", "Open", "Closed"},
+    "Closed": {"Archived", "Open"},
+    "Archived": set(),
+}
+
+def _validate_case_status_transition(current_status: str, new_status: str) -> None:
+    if new_status == current_status:
+        return
+    if current_status not in ALLOWED_CASE_STATUSES or new_status not in ALLOWED_CASE_STATUSES:
+        # Backward compatibility for legacy statuses.
+        return
+    if new_status not in ALLOWED_CASE_TRANSITIONS.get(current_status, set()):
+        raise HTTPException(status_code=409, detail=f"Invalid case status transition: {current_status} -> {new_status}")
+
+
 
 @router.get("", response_model=Page[CaseOut])
 def list_cases(
@@ -143,9 +167,13 @@ def update_case(
         target_category = data.get("category", case.category)
         temp_case = Case(category=target_category, institution_id=case.institution_id)
         _enforce_case_category_assignment(db, staff, temp_case)
+    if "status" in data and data["status"]:
+        _validate_case_status_transition(case.status, data["status"])
     for field, value in data.items():
         setattr(case, field, value)
-    if payload.status and payload.status.lower() == "closed":
+    if "assigned_to" in data and data["assigned_to"] and case.status in {"Open", "Registered", "Returned"}:
+        case.status = "Assigned"
+    if case.status == "Closed" and case.closed_at is None:
         case.closed_at = datetime.now(timezone.utc)
     write_audit(db, current, "CASE_UPDATED", request, "case", case_id)
     db.commit()
@@ -210,10 +238,13 @@ def assign_case(
         raise HTTPException(status_code=403, detail="Staff belongs to another institution")
     _enforce_case_category_assignment(db, staff, case)
     case.assigned_to = staff.id
+    if case.status in {"Open", "Registered", "Returned"}:
+        _validate_case_status_transition(case.status, "Assigned")
+        case.status = "Assigned"
     db.add(CaseAssignment(case_id=case.id, staff_id=staff.id, assigned_by=current.staff_profiles[0] if current.staff_profiles else None, role_note=payload.role_note))
     write_audit(db, current, "CASE_ASSIGNED", request, "case", case_id)
     db.commit()
-    return {"assigned_to": staff.id}
+    return {"assigned_to": staff.id, "status": case.status}
 
 
 @router.post("/{case_id}/share", status_code=201)

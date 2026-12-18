@@ -113,3 +113,29 @@ Processed SRS Page 4 only: multiple cases/institutions client linkage, case view
 - Link-CRN OTP is verified against the authenticated user's contact for safety/no-disclosure; SRS wording about "contact registered for that CRN" needs clarification for multi-party cases.
 - Account transfer is minimal backend workflow (no external SMS/email delivery, no UI).
 - Per-staff feature-permission table added but not yet enforced in permission dependency.
+
+## 2026-12-18 — SRS Page 5 Processing
+
+### Scope
+Processed SRS Page 5 only: staff management/deactivation/reassignment basics, subscription gate wiring, case workflow/status transition hardening, and minimal invoice-payment-case linkage.
+
+### Code changes
+- `backend/app/api/v1/admin.py`
+  - Wired subscription `legal_officers` limit check into staff creation.
+  - Added staff deactivation endpoint (soft deactivation, session revocation, last-admin protection, open-case report).
+  - Added open-case listing and reassignment endpoints with active/category validation and audit.
+- `backend/app/api/v1/cases.py`
+  - Wired subscription `clients` limit check into client registration.
+  - Added case status transition validation (`ALLOWED_CASE_STATUSES` / `ALLOWED_CASE_TRANSITIONS`).
+  - Assignment now transitions eligible cases to `Assigned`.
+- `backend/app/api/v1/finance.py`
+  - Invoice creation transitions linked Registered case to `Invoiced`.
+  - Verified payment transitions linked case to `Open` (idempotent path preserved by transaction_id uniqueness).
+
+### Tests executed
+- `python3 -m py_compile backend/app/api/v1/admin.py backend/app/api/v1/cases.py backend/app/api/v1/finance.py backend/app/api/v1/institutions.py backend/app/core/deps.py backend/app/models/entities.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Not implemented / blocked
+- A4 holiday/emergency requests and automatic suspension/restoration (no scheduler/worker model in repo).
+- Full Section 5.3 invoice lifecycle (not provided; intentionally not invented).

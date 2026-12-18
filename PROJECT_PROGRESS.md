@@ -67,3 +67,19 @@
   - Per-feature staff permission enforcement wiring.
   - Bulk assignment category enforcement where endpoint exists.
   - Automated tests for all SRS 4 scenarios.
+
+## SRS Page 5 Status (2026-12-18)
+- Requirements extracted: 18 tracked requirements (A1-A4, B, C1-C9, D, D1, 5.3 pending).
+- Implemented/fixed in this pass:
+  - Subscription limit enforcement wired for staff creation (`legal_officers`) and client registration (`clients`).
+  - Staff deactivation endpoint (soft deactivation, session revocation, last-admin protection, returns open cases).
+  - Open-case listing and reassignment endpoints (active/category validation, audit).
+  - Case status transition validation added; assignment transitions to Assigned.
+  - Invoice creation links Registered->Invoiced; verified payment links case->Open (idempotent by transaction_id).
+- Verification:
+  - Python syntax compile check: PASS.
+  - Pytest: NOT EXECUTED (backend deps/pytest not installed in project venvs).
+- Remaining gaps / blocked:
+  - A4 holiday/emergency request workflow + scheduled auto suspension/restoration (no scheduler/worker).
+  - Full invitation lifecycle, to-do/return/archival workflows, notifications, and UI wiring.
+  - Section 5.3 detailed invoice lifecycle pending next SRS page (not invented).

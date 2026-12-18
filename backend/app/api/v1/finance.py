@@ -64,6 +64,10 @@ def create_invoice(
         due_at=payload.due_at,
     )
     db.add(invoice)
+    if payload.case_id:
+        case = db.query(Case).filter(Case.id == payload.case_id).first()
+        if case and case.status == "Registered":
+            case.status = "Invoiced"
     write_audit(db, current, "INVOICE_CREATED", request, "invoice", invoice.id)
     db.commit()
     db.refresh(invoice)
@@ -97,6 +101,11 @@ def record_payment(
     db.add(payment)
     invoice.status = "Paid"
     invoice.paid_at = datetime.now(timezone.utc)
+    # Auto-log case after verified payment (SRS 5 C4) - idempotent.
+    if invoice.case_id:
+        case = db.query(Case).filter(Case.id == invoice.case_id).first()
+        if case and case.status in {"Registered", "Invoiced", "Paid (Awaiting Logging)", "Open"}:
+            case.status = "Open"
     # Append-only ledger entry — client funds, never mixed with platform revenue.
     db.add(FinancialTransaction(
         institution_id=invoice.institution_id,
@@ -109,7 +118,7 @@ def record_payment(
     ))
     write_audit(db, current, "PAYMENT_VERIFIED", request, "payment", payment.id)
     db.commit()
-    return {"payment_id": payment.id, "status": payment.status}
+    return {"payment_id": payment.id, "status": payment.status, "case_status": "Open" if invoice.case_id else None}
 
 
 @router.get("/ledger", response_model=list)

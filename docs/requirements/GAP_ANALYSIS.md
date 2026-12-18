@@ -69,3 +69,15 @@
 | No case-category restrictions on assignments | D2 | Missing | Added `StaffCaseCategory` model/table, admin get/set endpoints, backend enforcement on case create/update/assign | Partially Implemented | `models/entities.py`, `admin.py`, `cases.py` |
 | Feature-level per-staff permission config not modeled | D1 | Missing | Added `StaffFeaturePermission` model/table only | Partially Implemented | `models/entities.py` |
 | Page 4 tests | E | Missing | Not added/executed due to time/env dependency limits | BLOCKED | test env lacks deps |
+
+## SRS Page 5 — Staff Management, Subscription Gates & Case Workflows
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Staff deactivation not implemented; sessions not revoked | A2 | Missing | Added deactivate endpoint (soft inactive, revoke sessions, block last admin, audit, return open cases) | Partially Implemented | `admin.py` |
+| Open case reassignment flow missing | A3 | Missing | Added open-cases listing and bulk reassignment endpoint with category/active validation + audit | Partially Implemented | `admin.py` |
+| Subscription limits not enforced on staff/client creation | B | Partial | Wired `enforce_limit` into admin user creation and client registration | Partially Implemented | `admin.py`, `cases.py`, `finance.py` |
+| Case status transition validation missing | D | Missing | Added allowed status set + transition map validation in case update/assignment | Partially Implemented | `cases.py` |
+| Invoice/payment workflow lacked status linkage | C2-C4 | Partial | Invoice creation moves Registered->Invoiced; verified payment moves case to Open (idempotent by tx id) | Partially Implemented | `finance.py` |
+| Holiday/emergency requests + auto suspension/restoration | A4 | Missing | Not implemented (no scheduler/job runner) | NOT IMPLEMENTED | repo inspection |
+| Section 5.3 detailed invoice lifecycle | 5.3 | Not provided | No invention; marked pending | BLOCKED | SRS page text |
