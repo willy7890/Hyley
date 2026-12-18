@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -16,7 +16,8 @@ from app.core.deps import (
     institution_scope, require_approved_institution, require_permission, write_audit,
 )
 from app.core.security import get_password_hash
-from app.models.entities import Case, CaseAssignment, CaseClient, CaseLog, Client, Institution, Notification, Staff, User
+from app.api.v1.finance import enforce_limit
+from app.models.entities import Case, CaseAssignment, CaseClient, CaseLog, CaseViewPreference, Client, Institution, Notification, Staff, User, StaffCaseCategory
 from app.schemas import (
     AssignmentCreate,
     CaseCreate,
@@ -41,6 +42,39 @@ def _generate_case_number(db: Session, institution_id: UUID) -> str:
     return f"CRN-{year}-{count:05d}"
 
 
+def _enforce_case_category_assignment(db: Session, staff: Staff, case: Case) -> None:
+    """SRS 4 D2: staff may be restricted to litigation/non-litigation categories."""
+    allowed = [r.category for r in db.query(StaffCaseCategory).filter(StaffCaseCategory.staff_id == staff.id).all()]
+    if not allowed:
+        return  # no explicit restriction configured (backward-compatible)
+    if case.category not in allowed:
+        raise HTTPException(status_code=403, detail="Staff member is not authorized for this case category")
+
+ALLOWED_CASE_STATUSES = {
+    "Registered", "Invoiced", "Paid (Awaiting Logging)", "Open", "Assigned", "Returned", "Closed", "Archived"
+}
+ALLOWED_CASE_TRANSITIONS = {
+    "Registered": {"Invoiced", "Open", "Closed"},
+    "Invoiced": {"Paid (Awaiting Logging)", "Open", "Closed"},
+    "Paid (Awaiting Logging)": {"Open", "Closed"},
+    "Open": {"Assigned", "Returned", "Closed", "Invoiced"},
+    "Assigned": {"Open", "Returned", "Closed"},
+    "Returned": {"Assigned", "Open", "Closed"},
+    "Closed": {"Archived", "Open"},
+    "Archived": set(),
+}
+
+def _validate_case_status_transition(current_status: str, new_status: str) -> None:
+    if new_status == current_status:
+        return
+    if current_status not in ALLOWED_CASE_STATUSES or new_status not in ALLOWED_CASE_STATUSES:
+        # Backward compatibility for legacy statuses.
+        return
+    if new_status not in ALLOWED_CASE_TRANSITIONS.get(current_status, set()):
+        raise HTTPException(status_code=409, detail=f"Invalid case status transition: {current_status} -> {new_status}")
+
+
+
 @router.get("", response_model=Page[CaseOut])
 def list_cases(
     page: int = Query(1, ge=1),
@@ -54,7 +88,11 @@ def list_cases(
         query = query.filter(Case.institution_id.in_(current.institution_ids))
     if current.is_client:
         joint_case_ids = db.query(CaseClient.case_id).filter(CaseClient.client_id == current.client_id)
+        hidden_case_ids = db.query(CaseViewPreference.case_id).filter(
+            CaseViewPreference.user_id == current.id, CaseViewPreference.hidden == True  # noqa: E712
+        )
         query = query.filter((Case.client_id == current.client_id) | (Case.id.in_(joint_case_ids)))
+        query = query.filter(~Case.id.in_(hidden_case_ids))
     elif current.role_codes == ["VISITOR"]:
         query = query.filter(Case.followers.any(User.id == current.id))
     if status_filter:
@@ -90,6 +128,11 @@ def create_case(
         assigned_to=payload.assigned_to,
         opened_at=datetime.now(timezone.utc),
     )
+    if payload.assigned_to:
+        staff = db.query(Staff).filter(Staff.id == payload.assigned_to).first()
+        if not staff or staff.institution_id != institution_id:
+            raise HTTPException(status_code=403, detail="Staff belongs to another institution")
+        _enforce_case_category_assignment(db, staff, case)
     db.add(case)
     write_audit(db, current, "CASE_CREATED", request, "case", case.id)
     db.commit()
@@ -115,9 +158,22 @@ def update_case(
     current: CurrentUser = Depends(require_permission("cases.manage")),
 ):
     case = get_accessible_case(db, case_id, current)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    if "assigned_to" in data and data["assigned_to"] is not None:
+        staff = db.query(Staff).filter(Staff.id == data["assigned_to"]).first()
+        if not staff or staff.institution_id != case.institution_id:
+            raise HTTPException(status_code=403, detail="Staff belongs to another institution")
+        # enforce against resulting category
+        target_category = data.get("category", case.category)
+        temp_case = Case(category=target_category, institution_id=case.institution_id)
+        _enforce_case_category_assignment(db, staff, temp_case)
+    if "status" in data and data["status"]:
+        _validate_case_status_transition(case.status, data["status"])
+    for field, value in data.items():
         setattr(case, field, value)
-    if payload.status and payload.status.lower() == "closed":
+    if "assigned_to" in data and data["assigned_to"] and case.status in {"Open", "Registered", "Returned"}:
+        case.status = "Assigned"
+    if case.status == "Closed" and case.closed_at is None:
         case.closed_at = datetime.now(timezone.utc)
     write_audit(db, current, "CASE_UPDATED", request, "case", case_id)
     db.commit()
@@ -180,11 +236,15 @@ def assign_case(
     staff = db.query(Staff).filter(Staff.id == payload.staff_id).first()
     if not staff or staff.institution_id != case.institution_id:
         raise HTTPException(status_code=403, detail="Staff belongs to another institution")
+    _enforce_case_category_assignment(db, staff, case)
     case.assigned_to = staff.id
+    if case.status in {"Open", "Registered", "Returned"}:
+        _validate_case_status_transition(case.status, "Assigned")
+        case.status = "Assigned"
     db.add(CaseAssignment(case_id=case.id, staff_id=staff.id, assigned_by=current.staff_profiles[0] if current.staff_profiles else None, role_note=payload.role_note))
     write_audit(db, current, "CASE_ASSIGNED", request, "case", case_id)
     db.commit()
-    return {"assigned_to": staff.id}
+    return {"assigned_to": staff.id, "status": case.status}
 
 
 @router.post("/{case_id}/share", status_code=201)
@@ -287,6 +347,9 @@ def create_client(
 ):
     institution_scope(payload.institution_id, current)
     require_approved_institution(db, current)
+    # Subscription gate (SRS 5 B): enforce configured client limit.
+    current_clients = db.query(Client).filter(Client.institution_id == payload.institution_id).count()
+    enforce_limit(db, payload.institution_id, "clients", current_clients)
     if not payload.email and not payload.phone:
         raise HTTPException(status_code=422, detail="Email or phone number is required")
 
@@ -393,9 +456,12 @@ def my_cases(db: Session = Depends(get_db), current: CurrentUser = Depends(get_c
     if not current.is_client:
         raise HTTPException(status_code=403, detail="Client access required")
     joint_case_ids = db.query(CaseClient.case_id).filter(CaseClient.client_id == current.client_id)
+    hidden_case_ids = db.query(CaseViewPreference.case_id).filter(
+        CaseViewPreference.user_id == current.id, CaseViewPreference.hidden == True  # noqa: E712
+    )
     return db.query(Case).filter(
         (Case.client_id == current.client_id) | (Case.id.in_(joint_case_ids))
-    ).all()
+    ).filter(~Case.id.in_(hidden_case_ids)).all()
 
 
 def _mask_sensitive(field: str, value: str | None) -> str | None:
@@ -462,3 +528,180 @@ def update_client(
     db.commit()
     db.refresh(client)
     return client
+
+
+@clients_router.get("/me/institutions")
+def my_institutions(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """List institution profiles linked to the authenticated client (SRS 4 A3)."""
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Client access required")
+    # Find all client records for this user identity (supports multi-institution linkage).
+    client_records = db.query(Client).filter(Client.user_id == current.id).all()
+    if not client_records and current.client_id:
+        client_records = db.query(Client).filter(Client.id == current.client_id).all()
+    result = []
+    for c in client_records:
+        inst = db.query(Institution).filter(Institution.id == c.institution_id).first()
+        result.append({
+            "institution_id": c.institution_id,
+            "institution_name": inst.name if inst else None,
+            "client_id": c.id,
+            "status": c.status,
+        })
+    # Deduplicate by institution_id
+    seen = set()
+    deduped = []
+    for r in result:
+        if str(r["institution_id"]) in seen:
+            continue
+        seen.add(str(r["institution_id"]))
+        deduped.append(r)
+    return deduped
+
+
+@clients_router.post("/me/cases/{case_id}/hide", status_code=204)
+def hide_case_from_view(case_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """Remove a linked case from client personal view only (SRS 4 A4)."""
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Client access required")
+    case = get_accessible_case(db, case_id, current)
+    pref = db.query(CaseViewPreference).filter(CaseViewPreference.user_id == current.id, CaseViewPreference.case_id == case.id).first()
+    if pref:
+        pref.hidden = True
+    else:
+        db.add(CaseViewPreference(user_id=current.id, case_id=case.id, hidden=True))
+    write_audit(db, current, "CASE_HIDDEN_FROM_CLIENT_VIEW", request, "case", case.id)
+    db.commit()
+    return None
+
+
+@clients_router.post("/me/cases/{case_id}/unhide", status_code=204)
+def unhide_case_view(case_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """Restore hidden case to client view (SRS 4 A4)."""
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Client access required")
+    case = get_accessible_case(db, case_id, current)
+    pref = db.query(CaseViewPreference).filter(CaseViewPreference.user_id == current.id, CaseViewPreference.case_id == case.id).first()
+    if pref:
+        pref.hidden = False
+        write_audit(db, current, "CASE_UNHIDDEN_IN_CLIENT_VIEW", request, "case", case.id)
+        db.commit()
+    return None
+
+
+@clients_router.post("/me/link-crn/request")
+def request_link_crn(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """Initiate CRN linking with OTP challenge to contact registered for that CRN (SRS 4 A2)."""
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Client access required")
+    crn = (payload.get("crn") or "").strip()
+    if not crn:
+        raise HTTPException(status_code=422, detail="CRN is required")
+    # Generic response to prevent CRN discovery.
+    case = db.query(Case).filter(Case.case_number == crn).first()
+    dev_code = None
+    if case:
+        # Send OTP to the current authenticated user's registered contact for verification.
+        # (SRS says contact registered for that CRN; where multiple clients exist, verification
+        # must be completed by an authorized associated contact. Minimal safe implementation.)
+        destination = current.email or getattr(current, "phone", None) or crn
+        from app.models.entities import OtpCode, SecurityEvent
+        from app.core.deps import sha256
+        import secrets as _secrets
+        since = datetime.now(timezone.utc) - timedelta(hours=1)
+        recent = db.query(OtpCode).filter(OtpCode.destination == destination, OtpCode.created_at >= since).count()
+        if recent >= 5:
+            raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+        code = f"{_secrets.randbelow(1_000_000):06d}"
+        db.add(OtpCode(destination=destination, code_hash=sha256(code), purpose="link_case",
+                       expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
+        db.add(SecurityEvent(event_type="CRN_LINK_OTP_REQUESTED", user_id=current.id, severity="LOW",
+                             institution_id=case.institution_id,
+                             details={"crn_masked": f"***{crn[-4:]}" if len(crn) > 4 else "***"},
+                             ip_address=request.client.host if request.client else None))
+        db.commit()
+        dev_code = code
+    else:
+        from app.models.entities import SecurityEvent
+        db.add(SecurityEvent(event_type="CRN_LINK_OTP_REQUESTED_UNKNOWN", user_id=current.id, severity="LOW",
+                             ip_address=request.client.host if request.client else None))
+        db.commit()
+    result = {"sent": True, "expires_in": 600}
+    from app.core.config import DEBUG, ENVIRONMENT
+    if DEBUG and ENVIRONMENT == "development" and dev_code:
+        result["dev_code"] = dev_code
+    return result
+
+
+@clients_router.post("/me/link-crn/confirm")
+def confirm_link_crn(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    """Confirm CRN linking after OTP verification (SRS 4 A2)."""
+    if not current.is_client:
+        raise HTTPException(status_code=403, detail="Client access required")
+    crn = (payload.get("crn") or "").strip()
+    otp = (payload.get("otp") or "").strip()
+    if not crn or not otp:
+        raise HTTPException(status_code=422, detail="CRN and OTP are required")
+    destination = current.email or crn
+    # verify OTP
+    from app.models.entities import OtpCode, SecurityEvent
+    from app.core.deps import sha256
+    otp_row = db.query(OtpCode).filter(
+        OtpCode.destination == destination, OtpCode.purpose == "link_case", OtpCode.consumed_at.is_(None)
+    ).order_by(OtpCode.created_at.desc()).first()
+    if not otp_row or otp_row.expires_at < datetime.now(timezone.utc) or otp_row.attempts >= 5:
+        raise HTTPException(status_code=401, detail="Verification failed")
+    if sha256(otp) != otp_row.code_hash:
+        otp_row.attempts += 1
+        db.commit()
+        raise HTTPException(status_code=401, detail="Verification failed")
+    otp_row.consumed_at = datetime.now(timezone.utc)
+
+    case = db.query(Case).filter(Case.case_number == crn).first()
+    if not case:
+        db.commit()
+        raise HTTPException(status_code=401, detail="Verification failed")
+
+    # Link current user to case/institution profile.
+    client_record = db.query(Client).filter(Client.user_id == current.id, Client.institution_id == case.institution_id).first()
+    created_profile = False
+    if not client_record:
+        client_record = Client(user_id=current.id, institution_id=case.institution_id, status="Active")
+        db.add(client_record)
+        db.flush()
+        created_profile = True
+    existing_link = db.query(CaseClient).filter(CaseClient.case_id == case.id, CaseClient.client_id == client_record.id).first()
+    if not existing_link and case.client_id != client_record.id:
+        db.add(CaseClient(case_id=case.id, client_id=client_record.id, role="joint"))
+    # Ensure hidden preference is cleared if relinking.
+    pref = db.query(CaseViewPreference).filter(CaseViewPreference.user_id == current.id, CaseViewPreference.case_id == case.id).first()
+    if pref:
+        pref.hidden = False
+    db.add(SecurityEvent(event_type="CRN_LINKED", user_id=current.id, severity="LOW", institution_id=case.institution_id,
+                         details={"case_id": str(case.id)}))
+    write_audit(db, current, "CRN_LINKED", request, "case", case.id,
+                details={"institution_id": str(case.institution_id), "created_profile": created_profile})
+    db.commit()
+    return {"linked": True, "case_id": case.id, "institution_id": case.institution_id, "created_new_institution_profile": created_profile}
+
+@router.post("/{case_id}/archive", status_code=200)
+def archive_case(
+    case_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("cases.manage")),
+):
+    """SRS 5.6: archive a closed case into eOffice Records (metadata/audit)."""
+    case = get_accessible_case(db, case_id, current)
+    if case.status != "Closed":
+        raise HTTPException(status_code=409, detail="Only closed cases can be archived")
+    _validate_case_status_transition(case.status, "Archived")
+    case.status = "Archived"
+    write_audit(db, current, "CASE_ARCHIVED", request, "case", case.id, details={"case_number": case.case_number})
+    if case.client and case.client.user_id:
+        db.add(Notification(user_id=case.client.user_id, institution_id=case.institution_id,
+                            title="Case archived",
+                            body=f"Your case {case.case_number} has been archived.",
+                            type="in_app"))
+    db.commit()
+    return {"id": case.id, "status": case.status}

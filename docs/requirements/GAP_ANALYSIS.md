@@ -56,3 +56,39 @@
 - Persist client address/identification metadata in a secure model (currently not stored / partially accepted).
 - Add institution verification officer role/permissions distinct from superadmin.
 - Add DB-level RLS/immutability policies for PostgreSQL deployments.
+
+## SRS Page 4 — Multiple Cases/Institutions, Account Transfer, Roles/Permissions
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| No client case hide/remove-from-view (view-only) | A4 | Missing | Added `CaseViewPreference` model/table and hide/unhide endpoints; filtered hidden cases from client case lists | Implemented (API) | `models/entities.py`, `cases.py` |
+| No linked-institution profile listing for client | A3 | Missing | Added `GET /api/v1/clients/me/institutions` | Implemented (API) | `cases.py` |
+| No CRN linking workflow | A2 | Missing | Added link request/confirm endpoints with OTP hash/expiry/attempt limits, generic responses, audit/security events | Partially Implemented | `cases.py` |
+| Joint-client case access incomplete | A1/A5 | Partial | Existing CaseClient/joint access retained; case lists include joint+hidden filtering | Partially Implemented | `deps.py`, `cases.py` |
+| No account transfer workflow | B | Missing | Added `AccountTransferRequest` model/table and request/confirm-otp/accept/reject endpoints with password re-auth, OTP checks, atomic role swap | Partially Implemented | `models/entities.py`, `admin.py` |
+| No case-category restrictions on assignments | D2 | Missing | Added `StaffCaseCategory` model/table, admin get/set endpoints, backend enforcement on case create/update/assign | Partially Implemented | `models/entities.py`, `admin.py`, `cases.py` |
+| Feature-level per-staff permission config not modeled | D1 | Missing | Added `StaffFeaturePermission` model/table only | Partially Implemented | `models/entities.py` |
+| Page 4 tests | E | Missing | Not added/executed due to time/env dependency limits | BLOCKED | test env lacks deps |
+
+## SRS Page 5 — Staff Management, Subscription Gates & Case Workflows
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Staff deactivation not implemented; sessions not revoked | A2 | Missing | Added deactivate endpoint (soft inactive, revoke sessions, block last admin, audit, return open cases) | Partially Implemented | `admin.py` |
+| Open case reassignment flow missing | A3 | Missing | Added open-cases listing and bulk reassignment endpoint with category/active validation + audit | Partially Implemented | `admin.py` |
+| Subscription limits not enforced on staff/client creation | B | Partial | Wired `enforce_limit` into admin user creation and client registration | Partially Implemented | `admin.py`, `cases.py`, `finance.py` |
+| Case status transition validation missing | D | Missing | Added allowed status set + transition map validation in case update/assignment | Partially Implemented | `cases.py` |
+| Invoice/payment workflow lacked status linkage | C2-C4 | Partial | Invoice creation moves Registered->Invoiced; verified payment moves case to Open (idempotent by tx id) | Partially Implemented | `finance.py` |
+| Holiday/emergency requests + auto suspension/restoration | A4 | Missing | Not implemented (no scheduler/job runner) | NOT IMPLEMENTED | repo inspection |
+| Section 5.3 detailed invoice lifecycle | 5.3 | Not provided | No invention; marked pending | BLOCKED | SRS page text |
+
+## SRS Page 5 Continuation (5.3–5.7)
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Invoice void/reissue/expiry enforcement missing | 5.3 | Partial | Added expiry refresh helper, invoice search/status filter, payment guards for Expired/Voided/Paid, void and reissue endpoints with audit | Partially Implemented | `finance.py` |
+| Automatic background expiration job missing | 5.3 A4 | Missing | Not implemented (no scheduler) | Missing | repo inspection |
+| Send Update workflow missing | 5.4 | Missing | Not implemented | Missing | no case-update model/API |
+| Full calendar scheduling/visibility workflow gaps | 5.5 | Partial | Existing meeting conflict/availability retained | Partially Implemented | `collaboration.py` |
+| Case archive endpoint missing | 5.6 | Partial | Added `POST /api/v1/cases/{id}/archive` (Closed->Archived, audit, in-app notification) | Partially Implemented | `cases.py` |
+| E-signature is basic placeholder | 5.7 | Partial | Existing endpoints audited; no fake external provider added | Partially Implemented / Blocked for legal compliance | `signatures.py` |

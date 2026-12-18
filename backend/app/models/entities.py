@@ -677,6 +677,62 @@ class SecurityEvent(Base):
     ip_address = Column(String(45), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
+class CaseViewPreference(Base):
+    """Client view-level hide/show preference (SRS 4 A4). Does not affect official records."""
+    __tablename__ = "case_view_preferences"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_id = Column(UUID(as_uuid=True), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    hidden = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "case_id", name="uq_case_view_pref_user_case"),)
+
+
+class AccountTransferRequest(Base):
+    """Institution administrator ownership transfer (SRS 4 B)."""
+    __tablename__ = "account_transfer_requests"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
+    initiator_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    recipient_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    recipient_email = Column(String(255), nullable=False)
+    status = Column(String(30), nullable=False, default="PENDING_OTP")  # PENDING_OTP|PENDING_ACCEPTANCE|ACCEPTED|REJECTED|EXPIRED|CANCELLED
+    otp_hash = Column(String(255), nullable=True)
+    otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    otp_attempts = Column(Integer, default=0, nullable=False)
+    request_expires_at = Column(DateTime(timezone=True), nullable=False)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class StaffCaseCategory(Base):
+    """Per-staff case-category restriction (SRS 4 D2)."""
+    __tablename__ = "staff_case_categories"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    staff_id = Column(UUID(as_uuid=True), ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    category = Column(String(30), nullable=False)  # litigation | non_litigation
+
+    __table_args__ = (UniqueConstraint("staff_id", "category", name="uq_staff_case_category"),)
+
+
+class StaffFeaturePermission(Base):
+    """Per-staff feature permission grant/deny (SRS 4 D1)."""
+    __tablename__ = "staff_feature_permissions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    staff_id = Column(UUID(as_uuid=True), ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    permission_code = Column(String(80), nullable=False)
+    allowed = Column(Boolean, default=True, nullable=False)
+
+    __table_args__ = (UniqueConstraint("staff_id", "permission_code", name="uq_staff_feature_permission"),)
+
+
 
 # Association table for chat participants (defined after ChatThread's reference is safe)
 chat_participants = Table(

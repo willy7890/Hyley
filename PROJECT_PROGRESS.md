@@ -48,3 +48,43 @@
   - Multi-institution client selection + identity-model change (needs approval).
   - PIN attempt limits/recovery/reset and device session management endpoints.
   - Verification officer role separation and full approval-gate audit across all endpoints.
+
+## SRS Page 4 Status (2026-12-18)
+- Requirements extracted: 13 tracked requirement groups (A1-A5, B1-B3, C1-C5, D1-D3, E).
+- Implemented/fixed in this pass:
+  - Client view-level case hide/unhide endpoints + `CaseViewPreference` model (official records unaffected).
+  - Client linked-institution profiles endpoint.
+  - CRN link request/confirm endpoints (generic responses, OTP hash/expiry/attempt limits, audit/security events).
+  - Case-category restriction model + admin get/set endpoints + backend enforcement on case create/update/assign.
+  - Minimal account transfer workflow endpoints (request/confirm OTP/accept/reject) with password re-auth and atomic role swap.
+  - Additive migration for new tables.
+- Verification:
+  - Python syntax compile check: PASS.
+  - Pytest: NOT EXECUTED (backend deps/pytest not installed in project venvs).
+- Remaining gaps:
+  - Full SRS-exact joint-client OTP semantics for shared case CRN and multi-institution client identity model.
+  - Frontend/UI for link/hide/transfer/category configuration.
+  - Per-feature staff permission enforcement wiring.
+  - Bulk assignment category enforcement where endpoint exists.
+  - Automated tests for all SRS 4 scenarios.
+
+## SRS Page 5 Status (2026-12-18)
+- Requirements extracted: 18 tracked requirements (A1-A4, B, C1-C9, D, D1, 5.3 pending).
+- Implemented/fixed in this pass:
+  - Subscription limit enforcement wired for staff creation (`legal_officers`) and client registration (`clients`).
+  - Staff deactivation endpoint (soft deactivation, session revocation, last-admin protection, returns open cases).
+  - Open-case listing and reassignment endpoints (active/category validation, audit).
+  - Case status transition validation added; assignment transitions to Assigned.
+  - Invoice creation links Registered->Invoiced; verified payment links case->Open (idempotent by transaction_id).
+- Verification:
+  - Python syntax compile check: PASS.
+  - Pytest: NOT EXECUTED (backend deps/pytest not installed in project venvs).
+- Remaining gaps / blocked:
+  - A4 holiday/emergency request workflow + scheduled auto suspension/restoration (no scheduler/worker).
+  - Full invitation lifecycle, to-do/return/archival workflows, notifications, and UI wiring.
+  - Section 5.3 detailed invoice lifecycle pending next SRS page (not invented).
+
+## SRS Page 5 Continuation (5.3–5.7) Status (2026-12-18)
+- Implemented (backend, partial): invoice expiry guard, void/reissue endpoints with audit/permission checks, payment guards for expired/voided/paid invoices, case archive endpoint.
+- Not implemented: Send Update workflow (5.4), full calendar/timetable/proposal workflow (5.5), eOffice folder archiving mechanics (5.6), legally-compliant e-signature flow (5.7).
+- Verification: Python syntax compile PASS for touched files; pytest NOT EXECUTED (deps unavailable).

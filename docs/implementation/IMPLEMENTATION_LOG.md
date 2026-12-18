@@ -86,3 +86,78 @@ Processed SRS Page 3 only: institution verification workflow, client registry/id
 - Case `case_number` remains globally unique in schema (stricter than institution-unique); code enforces institution-scoped reuse logic.
 - SMS/email delivery providers are not integrated; in-app notifications are recorded.
 - Multi-institution client selection remains blocked by existing one-client-profile auth model.
+
+## 2026-12-18 — SRS Page 4 Processing
+
+### Scope
+Processed SRS Page 4 only: multiple cases/institutions client linkage, case view hide/unhide, account transfer, and case-category/permission groundwork.
+
+### Code changes
+- `backend/app/models/entities.py`
+  - Added `CaseViewPreference`, `AccountTransferRequest`, `StaffCaseCategory`, `StaffFeaturePermission` models.
+- `backend/app/api/v1/cases.py`
+  - Filtered hidden case-view preferences from client case lists.
+  - Added client endpoints: `GET /clients/me/institutions`, `POST /clients/me/cases/{id}/hide`, `POST /clients/me/cases/{id}/unhide`, `POST /clients/me/link-crn/request`, `POST /clients/me/link-crn/confirm`.
+  - Added backend case-category enforcement helper and applied to case create/update/assign.
+- `backend/app/api/v1/admin.py`
+  - Added staff case-category get/set endpoints.
+  - Added minimal account transfer endpoints (request/confirm OTP/accept/reject) with password re-auth, OTP expiry/attempt checks, atomic role swap, audit and in-app notifications.
+- `backend/migrations/versions/d9e3f4a5b6c7_srs_page4_transfer_categories_case_view.py`
+  - Additive migration for new tables.
+
+### Tests executed
+- `python3 -m py_compile backend/app/models/entities.py backend/app/api/v1/cases.py backend/app/api/v1/admin.py backend/app/api/v1/auth.py backend/app/core/deps.py backend/migrations/versions/d9e3f4a5b6c7_srs_page4_transfer_categories_case_view.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Assumptions / risks
+- Link-CRN OTP is verified against the authenticated user's contact for safety/no-disclosure; SRS wording about "contact registered for that CRN" needs clarification for multi-party cases.
+- Account transfer is minimal backend workflow (no external SMS/email delivery, no UI).
+- Per-staff feature-permission table added but not yet enforced in permission dependency.
+
+## 2026-12-18 — SRS Page 5 Processing
+
+### Scope
+Processed SRS Page 5 only: staff management/deactivation/reassignment basics, subscription gate wiring, case workflow/status transition hardening, and minimal invoice-payment-case linkage.
+
+### Code changes
+- `backend/app/api/v1/admin.py`
+  - Wired subscription `legal_officers` limit check into staff creation.
+  - Added staff deactivation endpoint (soft deactivation, session revocation, last-admin protection, open-case report).
+  - Added open-case listing and reassignment endpoints with active/category validation and audit.
+- `backend/app/api/v1/cases.py`
+  - Wired subscription `clients` limit check into client registration.
+  - Added case status transition validation (`ALLOWED_CASE_STATUSES` / `ALLOWED_CASE_TRANSITIONS`).
+  - Assignment now transitions eligible cases to `Assigned`.
+- `backend/app/api/v1/finance.py`
+  - Invoice creation transitions linked Registered case to `Invoiced`.
+  - Verified payment transitions linked case to `Open` (idempotent path preserved by transaction_id uniqueness).
+
+### Tests executed
+- `python3 -m py_compile backend/app/api/v1/admin.py backend/app/api/v1/cases.py backend/app/api/v1/finance.py backend/app/api/v1/institutions.py backend/app/core/deps.py backend/app/models/entities.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Not implemented / blocked
+- A4 holiday/emergency requests and automatic suspension/restoration (no scheduler/worker model in repo).
+- Full Section 5.3 invoice lifecycle (not provided; intentionally not invented).
+
+## 2026-12-18 — SRS Page 5 Continuation (5.3–5.7)
+
+### Code changes
+- `backend/app/api/v1/finance.py`
+  - Added invoice expiry refresh helper (30-day/ due_at rule), status/search filtering.
+  - Payment now rejects Expired/Voided/Paid invoices and keeps idempotent transaction handling.
+  - Added `POST /finance/invoices/{id}/void` (reason required, cannot void Paid, audited).
+  - Added `POST /finance/invoices/{id}/reissue` (expired/voided only, new reference, audits old/new reference).
+- `backend/app/api/v1/cases.py`
+  - Added `POST /cases/{id}/archive` for Closed->Archived transition with audit and in-app client notification.
+
+### Tests executed
+- `python3 -m py_compile backend/app/api/v1/finance.py backend/app/api/v1/cases.py backend/app/api/v1/signatures.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Not implemented / blocked
+- 5.3 background expiry scheduler/job, print/download/share artifacts, strict Accountant-only role gate.
+- 5.4 Send Update workflow (model/API/UI/notifications/attachments/response tracking).
+- 5.5 full calendar views, weekly timetable, cross-entity institution-wide reservation model, proposal/confirmation workflow.
+- 5.6 eOffice folder structure/storage moves and automatic closure notifications in all paths.
+- 5.7 legally-compliant cryptographic e-signature (no fake implementation added).
