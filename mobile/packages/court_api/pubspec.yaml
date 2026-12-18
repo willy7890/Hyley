@@ -1,0 +1,11 @@
+name: court_api
+description: Shared API client and theme for Law Suit mobile apps.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  http: ^1.2.2
+  shared_preferences: ^2.3.2

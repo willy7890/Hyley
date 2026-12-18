@@ -1,0 +1,313 @@
+"""Documents, chat, meetings, calendar and notifications."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.deps import (
+    CurrentUser, can_access_case, get_accessible_case, get_current_user,
+    institution_scope, require_approved_institution, require_permission, write_audit,
+)
+from app.models.entities import (
+    CalendarEvent, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
+    Notification,
+)
+from app.schemas import ChatMessageCreate, MeetingCreate, NotificationOut, Page
+
+router = APIRouter(prefix="/collaboration", tags=["Collaboration"])
+
+STORAGE_DIR = Path(__file__).resolve().parents[3] / "private_storage"
+STORAGE_DIR.mkdir(exist_ok=True)
+MAX_FILE_BYTES = 25 * 1024 * 1024
+ALLOWED_MIME = {
+    "application/pdf", "image/jpeg", "image/png",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "text/plain",
+}
+
+
+# --------------------------------------------------------------------------- #
+# Documents (private storage, authorized access only)
+# --------------------------------------------------------------------------- #
+
+@router.get("/documents", response_model=Page)
+def list_documents(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    case_id: UUID | None = None,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("documents.download")),
+):
+    query = db.query(Document)
+    if not current.is_superadmin:
+        query = query.filter(Document.institution_id.in_(current.institution_ids))
+    if current.is_client:
+        query = query.filter(Document.visibility == "client_visible")
+    if case_id:
+        query = query.filter(Document.case_id == case_id)
+    total = query.count()
+    items = query.order_by(Document.created_at.desc()).offset((page - 1) * size).limit(size).all()
+    return Page(items=[
+        {
+            "id": d.id, "title": d.title, "case_id": d.case_id,
+            "mime_type": d.mime_type, "size_bytes": d.size_bytes,
+            "visibility": d.visibility, "category": d.category,
+            "created_at": d.created_at,
+        }
+        for d in items
+    ], total=total, page=page, size=size)
+
+
+@router.post("/documents/upload", response_model=dict, status_code=201)
+async def upload_document(
+    file: UploadFile = File(...),
+    title: str = "Untitled document",
+    case_id: UUID | None = None,
+    visibility: str = "internal",
+    category: str = "case_document",
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("documents.upload")),
+):
+    if visibility not in {"internal", "client_visible"}:
+        raise HTTPException(status_code=422, detail="Invalid visibility")
+    institution_id = current.institution_ids[0] if not current.is_superadmin else None
+    if not institution_id:
+        raise HTTPException(status_code=400, detail="No institution context")
+    if case_id:
+        case = get_accessible_case(db, case_id, current)
+        institution_id = case.institution_id
+
+    content = await file.read()
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="File too large (max 25MB)")
+    if file.content_type not in ALLOWED_MIME:
+        raise HTTPException(status_code=415, detail="Unsupported file type")
+
+    key = f"{uuid.uuid4().hex}{Path(file.filename or 'file').suffix[:10]}"
+    path = STORAGE_DIR / key
+    path.write_bytes(content)
+    checksum = hashlib.sha256(content).hexdigest()
+
+    doc = Document(
+        institution_id=institution_id,
+        case_id=case_id,
+        uploader_id=current.id,
+        title=title,
+        storage_key=key,
+        mime_type=file.content_type,
+        size_bytes=len(content),
+        checksum_sha256=checksum,
+        visibility=visibility,
+        category=category,
+    )
+    db.add(doc)
+    write_audit(db, current, "DOCUMENT_UPLOADED", request, "document", doc.id,
+                details={"title": title, "size": len(content)})
+    db.commit()
+    db.refresh(doc)
+    return {"id": doc.id, "title": doc.title, "storage_key": key, "checksum_sha256": checksum}
+
+
+@router.get("/documents/{document_id}/download")
+def download_document(
+    document_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    doc = db.query(Document).filter(Document.id == document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if doc.institution_id not in current.institution_ids and not current.is_superadmin:
+        raise HTTPException(status_code=403, detail="Cross-institution access denied")
+    if doc.visibility == "internal" and (current.is_client or current.role_codes == ["VISITOR"]):
+        raise HTTPException(status_code=403, detail="Document is confidential")
+    if doc.case_id and doc.case and not can_access_case(db, doc.case, current):
+        raise HTTPException(status_code=403, detail="Case access denied")
+
+    path = STORAGE_DIR / doc.storage_key
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Stored object missing")
+    write_audit(db, current, "DOCUMENT_DOWNLOADED", request, "document", doc.id,
+                purpose_note="Authorized document access")
+    db.commit()
+    return FileResponse(path, media_type=doc.mime_type or "application/octet-stream", filename=doc.title)
+
+
+# --------------------------------------------------------------------------- #
+# Chat
+# --------------------------------------------------------------------------- #
+
+@router.post("/chat/messages", status_code=201)
+def send_message(
+    payload: ChatMessageCreate,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("chat.use")),
+):
+    if payload.case_id:
+        get_accessible_case(db, payload.case_id, current)
+    thread_id = payload.thread_id
+    if not thread_id:
+        thread = ChatThread(
+            institution_id=current.institution_ids[0],
+            case_id=payload.case_id,
+            title="Conversation",
+        )
+        db.add(thread)
+        db.flush()
+        thread_id = thread.id
+    message = ChatMessage(
+        thread_id=thread_id,
+        sender_id=current.id,
+        content=payload.content,
+        document_id=payload.document_id,
+        visibility=payload.visibility,
+    )
+    db.add(message)
+    db.commit()
+    return {"id": message.id, "thread_id": thread_id, "created_at": message.created_at}
+
+
+@router.get("/chat/threads")
+def list_threads(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    q = db.query(ChatThread)
+    if current.is_superadmin:
+        pass
+    elif current.is_staff:
+        q = q.filter(ChatThread.institution_id.in_(current.institution_ids))
+    else:
+        q = q.filter(ChatThread.participants.any(id=current.id))
+    threads = q.order_by(ChatThread.created_at.desc()).limit(100).all()
+    result = []
+    for t in threads:
+        last = db.query(ChatMessage).filter(ChatMessage.thread_id == t.id).order_by(ChatMessage.created_at.desc()).first()
+        result.append({
+            "id": t.id,
+            "title": t.title or "Conversation",
+            "case_id": t.case_id,
+            "created_at": t.created_at,
+            "last_message": last.content if last else None,
+            "last_at": last.created_at if last else t.created_at,
+        })
+    return result
+
+
+@router.get("/chat/threads/{thread_id}/messages")
+def thread_messages(
+    thread_id: UUID,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    query = db.query(ChatMessage).filter(ChatMessage.thread_id == thread_id)
+    if current.is_superadmin or current.is_staff:
+        pass
+    else:
+        query = query.filter(ChatMessage.visibility == "published")
+    return query.order_by(ChatMessage.created_at.asc()).limit(500).all()
+
+
+# --------------------------------------------------------------------------- #
+# Meetings & calendar
+# --------------------------------------------------------------------------- #
+
+@router.post("/meetings", status_code=201)
+def create_meeting(
+    payload: MeetingCreate,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("meetings.manage")),
+):
+    require_approved_institution(db, current)
+    if payload.case_id:
+        get_accessible_case(db, payload.case_id, current)
+    # Institution-wide conflict detection (SRS/SDD meeting rules).
+    conflict = db.query(Meeting).filter(
+        Meeting.institution_id == current.institution_ids[0],
+        Meeting.starts_at < payload.ends_at,
+        Meeting.ends_at > payload.starts_at,
+    ).first()
+    if conflict:
+        raise HTTPException(status_code=409, detail=f"Meeting conflicts with existing meeting: {conflict.title}")
+    meeting = Meeting(
+        institution_id=current.institution_ids[0],
+        case_id=payload.case_id,
+        title=payload.title,
+        description=payload.description,
+        starts_at=payload.starts_at,
+        ends_at=payload.ends_at,
+        location=payload.location,
+        meeting_url=payload.meeting_url,
+        created_by=current.id,
+    )
+    db.add(meeting)
+    db.flush()
+    for user_id in payload.participant_ids:
+        db.add(MeetingParticipant(meeting_id=meeting.id, user_id=user_id))
+    db.commit()
+    return {"id": meeting.id}
+
+
+@router.get("/meetings")
+def list_meetings(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("meetings.manage")),
+):
+    query = db.query(Meeting)
+    if not current.is_superadmin:
+        query = query.filter(Meeting.institution_id.in_(current.institution_ids))
+    return query.order_by(Meeting.starts_at.asc()).limit(200).all()
+
+
+@router.get("/calendar")
+def list_calendar(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    query = db.query(CalendarEvent)
+    if not current.is_superadmin:
+        query = query.filter(CalendarEvent.institution_id.in_(current.institution_ids))
+    return query.order_by(CalendarEvent.starts_at.asc()).limit(200).all()
+
+
+# --------------------------------------------------------------------------- #
+# Notifications — messages never contain case details
+# --------------------------------------------------------------------------- #
+
+@router.get("/notifications", response_model=list[NotificationOut])
+def list_notifications(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("notifications.view")),
+):
+    return db.query(Notification).filter(
+        Notification.user_id == current.id
+    ).order_by(Notification.created_at.desc()).limit(100).all()
+
+
+@router.post("/notifications/{notification_id}/read", status_code=204)
+def mark_read(
+    notification_id: UUID,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    notification = db.query(Notification).filter(
+        Notification.id == notification_id, Notification.user_id == current.id
+    ).first()
+    if not notification:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    notification.is_read = True
+    db.commit()
+    return None
