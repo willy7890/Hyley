@@ -117,3 +117,11 @@
 - **8.3 confidentiality foundation:** `ExceptionalCaseAccessGrant` model/migration/endpoints added (purpose required, audited, metadata scope only).
 - **Still blocked/partial:** live gateway integration/callback verification/reconciliation, holiday calendar config, backup/restore evidence, APM/latency/error monitoring, notification templates/delivery provider status, secrets manager integration, full admin UI modules, full privileged-content hardening across all endpoints.
 - **Verification:** Python compile PASS for touched backend files; pytest/frontend/Flutter not executed.
+
+## SRS 9 (Complete) / Section 10 (Data Model) Status (2026-12-18)
+- **Section 9 matrix:** backend-enforced entitlements added for meetings, invoices (including Compact no-reissue), chat (Free none/Compact internal/Ultimate internal+external/Enterprise full), eOffice library storage (Free none/100MB/1GB/custom), law search, and signatures. Structured upgrade/limit errors returned.
+- **Grace/read-only:** 10-day grace after `current_period_end`; after grace, gated write operations blocked as read-only (`SUBSCRIPTION_READ_ONLY`). Existing data preserved.
+- **Subscription history:** plan changes preserve old subscription rows (`is_current=false`, superseded) and insert new current row.
+- **Section 10 audit/fixes:** no duplicate entity set created; Case CRN scoped unique within institution (`institution_id + case_number`) via model/migration; subscription history constraint relaxed (best-effort migration).
+- **Verification:** Python compile PASS on touched files. Pytest/frontend/Flutter not executed.
+- **Pending:** gateway-verified activation/renewal payments, concurrency locks for limits, full read-only hardening on every write endpoint, holiday calendar, full 31-entity field-level audit/migrations, identity-match (mobile+NIN) automated tests.

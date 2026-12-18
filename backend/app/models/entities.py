@@ -253,7 +253,7 @@ class Case(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
     client_id = Column(UUID(as_uuid=True), ForeignKey("clients.id"), nullable=True, index=True)
-    case_number = Column(String(50), unique=True, nullable=False, index=True)
+    case_number = Column(String(50), nullable=False, index=True)  # unique within institution (SRS 10.3)
     title = Column(String(500), nullable=False)
     description = Column(String, nullable=True)
     parties = Column(JSON, nullable=True)  # [{name, role, contact}]
@@ -275,6 +275,8 @@ class Case(Base):
     invoices = relationship("Invoice", back_populates="case", cascade="all, delete-orphan")
     meetings = relationship("Meeting", back_populates="case", cascade="all, delete-orphan")
     followers = relationship("User", secondary=case_followers)
+
+    __table_args__ = (UniqueConstraint("institution_id", "case_number", name="uq_case_institution_case_number"),)
 
 
 class CaseAssignment(Base):
@@ -462,13 +464,14 @@ class InstitutionSubscription(Base):
     __tablename__ = "institution_subscriptions"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
     plan_id = Column(UUID(as_uuid=True), ForeignKey("subscription_plans.id"), nullable=False, index=True)
     status = Column(String(20), nullable=False, default="Active")
     current_period_start = Column(DateTime(timezone=True), nullable=False)
     current_period_end = Column(DateTime(timezone=True), nullable=False)
     custom_limits = Column(JSON, nullable=True)
     cancel_at_period_end = Column(Boolean, default=False, nullable=False)
+    is_current = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     institution = relationship("Institution", back_populates="subscription")
@@ -711,9 +714,26 @@ class NotificationDelivery(Base):
     status = Column(String(20), nullable=False, default="Pending")
     provider_response = Column(JSON, nullable=True)
     sent_at = Column(DateTime(timezone=True), nullable=True)
+    retry_count = Column(Integer, default=0, nullable=False)
+    last_error = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     notification = relationship("Notification", back_populates="deliveries")
+
+
+class NotificationPreference(Base):
+    """Per-user notification channel preferences (SRS 12.1)."""
+    __tablename__ = "notification_preferences"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    category = Column(String(60), nullable=False)  # case_updates|chat_messages|meeting_reminders|invoice_updates|account_updates|...
+    channel = Column(String(20), nullable=False)   # in_app|email|sms
+    enabled = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "category", "channel", name="uq_notification_pref_user_cat_channel"),)
 
 
 class SupportTicket(Base):
@@ -758,6 +778,7 @@ class AuditLog(Base):
     details = Column(JSON, nullable=True)
     purpose_note = Column(String, nullable=True)
     ip_address = Column(String(45), nullable=True)
+    status = Column(String(20), nullable=False, default="success")  # success|failure
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
 

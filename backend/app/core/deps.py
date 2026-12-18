@@ -203,21 +203,23 @@ def get_accessible_case(db: Session, case_id: UUID, current: CurrentUser) -> Cas
 
 def write_audit(
     db: Session,
-    current: CurrentUser,
+    current: CurrentUser | None,
     action: str,
     request: Request | None = None,
     entity_type: str | None = None,
     entity_id: UUID | None = None,
     details: dict | None = None,
     purpose_note: str | None = None,
+    status: str = "success",
 ) -> None:
     db.add(AuditLog(
-        actor_id=current.id,
-        institution_id=current.institution_ids[0] if current.institution_ids else None,
+        actor_id=current.id if current else None,
+        institution_id=current.institution_ids[0] if current and current.institution_ids else None,
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
         details=details,
         purpose_note=purpose_note,
         ip_address=get_client_ip(request) if request else None,
+        status=status,
     ))

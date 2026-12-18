@@ -148,3 +148,17 @@
 | Disbursement workflow | Missing | Added disbursement request/review/settle endpoints with approval/reference checks and audit | Partially Implemented | `finance.py` |
 | Exceptional privileged access (8.3) | Missing | Added ExceptionalCaseAccessGrant model/migration/endpoints (purpose required, audited, metadata scope only) | Partially Implemented | `entities.py`, migration `h4c5d6e7f8g9`, `admin.py` |
 | Performance/backup/notification/settings/secrets full modules | Missing/blocked | Documented gaps; no fake statuses/integrations added | Blocked/Partial | repo inspection |
+
+## SRS 9 (Complete) / Section 10 (2026-12-18)
+
+| Area | Status Before | Action Taken | Status After | Evidence / Notes |
+|---|---|---|---|---|
+| Plan feature matrix enforcement | Partial (signatures only) | Added centralized PLAN_FEATURE_MATRIX/STORAGE_LIMIT_BYTES and enforce_feature/chat/eoffice storage/read-only checks | Implemented (backend) | `finance.py`, `collaboration.py`, `admin.py` |
+| Invoice reissue entitlement | Missing | Enforced `invoice_reissue` on reissue endpoint | Implemented | `finance.py` |
+| Chat internal/external entitlement | Missing | Enforced chat mode by plan and message context | Implemented (heuristic) | `collaboration.py` |
+| eOffice storage limits | Missing | Enforced upload-time storage limit for library/eoffice/record categories | Implemented | `finance.py`, `collaboration.py` |
+| Grace period/read-only | Missing | Added 10-day grace/read-only state and writable enforcement in limit/feature gates | Implemented (gated paths) | `finance.py` |
+| Subscription history | Risky (single row updated) | Change plan marks old row not current and inserts new row; added `is_current` | Partially Implemented | `finance.py`, `entities.py`, migration `i5d6e7f8g9h0` |
+| CRN uniqueness scope | Incorrect (global unique) | Changed to composite unique (institution_id, case_number) model + migration best-effort | Implemented (code/migration) | `entities.py`, migration |
+| Full data-model audit (31 entities) | Partial | Audited existing models; no duplicates added; gaps documented | Partially Implemented | entities/migrations/docs |
+| Pending | - | - | Pending | gateway-verified paid-plan activation, concurrency locks, full endpoint read-only hardening, holiday calendar, full identity-match tests, DB append-only constraints. |

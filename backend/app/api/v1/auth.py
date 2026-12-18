@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -13,9 +14,12 @@ from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, DEBUG, ENVIRONMENT
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, sha256, write_audit
 from app.core.security import (
+    LoginRateLimiter,
+    OTPRateLimiter,
     create_access_token,
     create_refresh_token,
     decode_token,
+    get_client_ip,
     get_password_hash,
     verify_password,
 )
@@ -36,6 +40,8 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 OTP_TTL_MINUTES = 10
 OTP_RATE_LIMIT = 3  # per hour per destination
+_login_limiter = LoginRateLimiter(max_attempts=10, window_minutes=5)
+_otp_limiter = OTPRateLimiter(max_requests=5, window_minutes=60)
 
 
 def _issue_tokens(db: Session, user: User, platform: str, request: Request) -> TokenResponse:
@@ -67,8 +73,28 @@ def _issue_tokens(db: Session, user: User, platform: str, request: Request) -> T
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+def _is_staff_or_admin_user(user: User) -> bool:
+    if user.is_superadmin or (getattr(user, "system_admin_role_code", None)):
+        return True
+    for s in (user.staff_profile or []):
+        if s.is_active:
+            return True
+    return False
+
+
+def _mfa_required_for_user(user: User) -> bool:
+    if ENVIRONMENT == "test":
+        return False
+    if os.getenv("MFA_ENFORCE", "true").lower() != "true":
+        return False
+    return _is_staff_or_admin_user(user)
+
+
+@router.post("/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    ip = get_client_ip(request)
+    if not _login_limiter.is_allowed(f"login:{ip}"):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
     user = db.query(User).filter(User.email == payload.email).first()
     if not user or not verify_password(payload.password, user.password_hash):
         db.add(SecurityEvent(
@@ -76,13 +102,67 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             user_id=user.id if user else None,
             severity="MEDIUM",
             details={"email": payload.email, "platform": payload.platform},
-            ip_address=request.client.host if request.client else None,
+            ip_address=ip,
         ))
+        write_audit(db, None, "LOGIN_FAILED", request, "user", user.id if user else None,
+                    details={"email": payload.email, "platform": payload.platform}, status="failure")
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account inactive")
-    return _issue_tokens(db, user, payload.platform, request)
+
+    # SRS 11.1: Staff/Admin MFA (credentials + OTP). Clients use CRN+OTP/PIN flow.
+    if _mfa_required_for_user(user):
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        db.add(OtpCode(
+            destination=user.email,
+            code_hash=sha256(code),
+            purpose="mfa_login",
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES),
+        ))
+        db.add(SecurityEvent(event_type="MFA_CHALLENGE_ISSUED", user_id=user.id, severity="LOW",
+                             details={"platform": payload.platform}, ip_address=get_client_ip(request)))
+        db.commit()
+        result = {
+            "mfa_required": True,
+            "message": "MFA verification required. Submit OTP to /api/v1/auth/login/mfa.",
+            "destination_hint": (user.email[:2] + "***") if user.email else None,
+            "expires_in": OTP_TTL_MINUTES * 60,
+        }
+        if DEBUG and ENVIRONMENT == "development":
+            result["dev_code"] = code
+        return result
+
+    tokens = _issue_tokens(db, user, payload.platform, request)
+    db.add(SecurityEvent(event_type="LOGIN_SUCCESS", user_id=user.id, severity="LOW",
+                         details={"platform": payload.platform}, ip_address=get_client_ip(request)))
+    db.commit()
+    return tokens
+
+
+@router.post("/login/mfa")
+def login_mfa(payload: dict, request: Request, db: Session = Depends(get_db)):
+    """Complete staff/admin MFA login (SRS 11.1)."""
+    ip = get_client_ip(request)
+    if not _login_limiter.is_allowed(f"mfa:{ip}"):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
+    email = (payload.get("email") or "").strip()
+    password = payload.get("password") or ""
+    otp = (payload.get("otp") or "").strip()
+    platform = (payload.get("platform") or "admin_web").strip()
+    if not email or not password or not otp:
+        raise HTTPException(status_code=422, detail="email, password and otp are required")
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(password, user.password_hash) or not user.is_active:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not _is_staff_or_admin_user(user):
+        raise HTTPException(status_code=403, detail="MFA login not applicable")
+    _verify_otp(db, user.email, otp, "mfa_login")
+    tokens = _issue_tokens(db, user, platform, request)
+    db.add(SecurityEvent(event_type="LOGIN_SUCCESS_MFA", user_id=user.id, severity="LOW",
+                         details={"platform": platform}, ip_address=ip))
+    db.commit()
+    return tokens
 
 
 @router.post("/otp/request")

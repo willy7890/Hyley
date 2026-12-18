@@ -264,3 +264,22 @@ Audited Section 6 requirements against existing Legal Official mobile scaffold a
 - Holiday calendar not configured; working-day calculation excludes weekends only (documented).
 - No full performance/APM/backup/notification-template/secrets-manager/admin UI modules.
 - SRS 9 capability matrix beyond supplied fields remains incomplete.
+
+## 2026-12-18 — SRS 9 (Complete) / Section 10 (Data Model) targeted pass
+
+### Code changes
+- `backend/app/api/v1/finance.py` — completed SRS 9 backend entitlements: plan feature matrix (meetings/invoices/invoice_reissue/chat internal+external/law_search/signatures/eOffice), eOffice storage byte limits, subscription grace-period/read-only state (`get_subscription_state`, `enforce_subscription_writable`), structured limit/feature errors, invoice feature gates, subscription history preservation on plan change (`is_current`).
+- `backend/app/api/v1/collaboration.py` — enforced meetings entitlement, chat internal/external mode, and eOffice storage limit on uploads.
+- `backend/app/api/v1/admin.py` — enforced law-search feature gate for institution context.
+- `backend/app/models/entities.py` — Case CRN uniqueness scoped to institution (`institution_id`,`case_number`); InstitutionSubscription `is_current` and non-unique institution_id for historical rows.
+- `backend/migrations/versions/i5d6e7f8g9h0_srs10_case_subscription_integrity.py` — best-effort migration for subscription history/CRN uniqueness scope.
+
+### Tests / verification
+- `python3 -m py_compile backend/app/api/v1/finance.py backend/app/api/v1/collaboration.py backend/app/api/v1/admin.py backend/app/models/entities.py backend/migrations/versions/i5d6e7f8g9h0_srs10_case_subscription_integrity.py` — PASS.
+- Pytest/frontend/Flutter — NOT EXECUTED.
+
+### Notes / gaps
+- Paid-plan activation is not tied to verified gateway payment confirmation (no gateway integration).
+- Read-only enforcement is applied on gated feature/limit paths; a full write-endpoint audit is still needed.
+- External chat classification uses a conservative heuristic (client/published context).
+- CRN constraint migration is best-effort due cross-DB constraint-name differences.

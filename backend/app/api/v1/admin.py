@@ -222,6 +222,9 @@ def law_search(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("law_search.use")),
 ):
+    from app.api.v1.finance import enforce_feature
+    if current.institution_ids and not current.is_superadmin:
+        enforce_feature(db, current.institution_ids[0], "law_search")
     query = db.query(Case).filter(
         Case.title.ilike(f"%{q}%") | Case.description.ilike(f"%{q}%")
     )

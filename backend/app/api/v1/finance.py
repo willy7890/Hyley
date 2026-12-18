@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, institution_scope, require_approved_institution, require_permission, require_system_permission, write_audit
 from app.models.entities import (
-    Case, Client, DisbursementRequest, FinancialTransaction, InstitutionSubscription, Invoice,
+    Case, Client, DisbursementRequest, Document, FinancialTransaction, InstitutionSubscription, Invoice,
     Notification, Payment, Refund, Staff, SubscriptionPlan, User,
 )
 from app.schemas import InvoiceCreate, InvoiceOut, Page, PaymentVerify, SubscriptionPlanOut
@@ -79,6 +79,7 @@ def create_invoice(
     institution_id = current.institution_ids[0] if not current.is_superadmin else None
     if not institution_id:
         raise HTTPException(status_code=400, detail="No institution context")
+    enforce_feature(db, institution_id, "invoices")
     if payload.case_id:
         case = db.query(Case).filter(Case.id == payload.case_id).first()
         if not case or case.institution_id != institution_id:
@@ -198,6 +199,7 @@ def reissue_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     institution_scope(invoice.institution_id, current)
+    enforce_feature(db, invoice.institution_id, "invoice_reissue")
     _refresh_invoice_expiry(invoice)
     if invoice.status == "Paid":
         raise HTTPException(status_code=409, detail="Paid invoice cannot be reissued")
@@ -283,9 +285,10 @@ DEFAULT_LIMITS = {
 
 
 def enforce_limit(db: Session, institution_id: UUID, limit_name: str, current_value: int) -> None:
+    enforce_subscription_writable(db, institution_id)
     subscription = db.query(InstitutionSubscription).filter(
         InstitutionSubscription.institution_id == institution_id
-    ).first()
+    ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
     code = subscription.plan.code if subscription and subscription.plan else "FREE"
     limits = (subscription.custom_limits or {}) if subscription else {}
     aliases = {"clients": ["clients", "registered_clients"], "legal_officers": ["legal_officers", "legal_officials"]}
@@ -316,22 +319,113 @@ def enforce_limit(db: Session, institution_id: UUID, limit_name: str, current_va
 
 SIGNATURE_PLAN_CODES = {"COMPACT", "ULTIMATE", "ENTERPRISE"}
 
-def enforce_feature(db: Session, institution_id: UUID, feature: str) -> None:
+PLAN_FEATURE_MATRIX = {
+    # SRS 9 complete matrix
+    "FREE":     {"meetings": False, "invoices": False, "invoice_reissue": False, "chat": False, "chat_internal": False, "chat_external": False, "law_search": False, "signatures": False, "eoffice": False},
+    "COMPACT":  {"meetings": True,  "invoices": True,  "invoice_reissue": False, "chat": True,  "chat_internal": True,  "chat_external": False, "law_search": True,  "signatures": True,  "eoffice": True},
+    "ULTIMATE": {"meetings": True,  "invoices": True,  "invoice_reissue": True,  "chat": True,  "chat_internal": True,  "chat_external": True,  "law_search": True,  "signatures": True,  "eoffice": True},
+    "ENTERPRISE":{"meetings": True, "invoices": True,  "invoice_reissue": True,  "chat": True,  "chat_internal": True,  "chat_external": True,  "law_search": True,  "signatures": True,  "eoffice": True},
+}
+
+# SRS 9 eOffice Libraries storage: Free None, Compact 100MB, Ultimate 1GB, Enterprise custom
+STORAGE_LIMIT_BYTES = {
+    "FREE": 0,
+    "COMPACT": 100 * 1024 * 1024,
+    "ULTIMATE": 1024 * 1024 * 1024,
+    "ENTERPRISE": None,  # custom
+}
+
+
+def get_subscription_state(db: Session, institution_id: UUID) -> dict:
     subscription = db.query(InstitutionSubscription).filter(
         InstitutionSubscription.institution_id == institution_id
-    ).first()
-    code = subscription.plan.code if subscription and subscription.plan else "FREE"
+    ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
+    now = datetime.now(timezone.utc)
+    if not subscription:
+        return {"code": "FREE", "status": "Active", "mode": "active", "grace_days_remaining": None, "subscription": None}
+    code = subscription.plan.code if subscription.plan else "FREE"
+    end = subscription.current_period_end
+    if end and end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    mode = "active"
+    grace_days_remaining = None
+    if end and now > end:
+        from datetime import timedelta as _td
+        grace_end = end + _td(days=10)
+        if now <= grace_end:
+            mode = "grace"
+            grace_days_remaining = max(0, (grace_end.date() - now.date()).days)
+        else:
+            mode = "read_only"
+            grace_days_remaining = 0
+    return {"code": code, "status": subscription.status, "mode": mode, "grace_days_remaining": grace_days_remaining, "subscription": subscription}
+
+
+def enforce_subscription_writable(db: Session, institution_id: UUID) -> dict:
+    state = get_subscription_state(db, institution_id)
+    if state["mode"] == "read_only":
+        raise HTTPException(status_code=403, detail={"code": "SUBSCRIPTION_READ_ONLY", "message": "Subscription grace period has ended. Account is read-only until renewal.", "upgrade_required": True})
+    return state
+
+
+def enforce_feature(db: Session, institution_id: UUID, feature: str, *, allow_read_only: bool = False) -> None:
+    state = get_subscription_state(db, institution_id)
+    if not allow_read_only:
+        enforce_subscription_writable(db, institution_id)
+    code = state["code"]
     features = {}
-    if subscription and subscription.plan and isinstance(subscription.plan.features, dict):
-        features = subscription.plan.features
-    # Explicit fallback for known SRS rule (5.7/3.18): signatures not on Free.
+    sub = state["subscription"]
+    if sub and sub.plan and isinstance(sub.plan.features, dict):
+        features = sub.plan.features
+    matrix = PLAN_FEATURE_MATRIX.get(code, PLAN_FEATURE_MATRIX["FREE"])
+    # explicit feature flags in DB can override to False, but must not grant beyond SRS matrix when matrix denies
+    matrix_allows = matrix.get(feature)
+    if matrix_allows is None:
+        # fallback for legacy feature names
+        if feature == "eoffice":
+            matrix_allows = matrix.get("eoffice", False)
+        else:
+            matrix_allows = bool(features.get(feature, False))
+    allowed = bool(matrix_allows)
+    # DB feature flag can only further restrict, not grant a plan-disallowed feature
+    if feature in features and features.get(feature) is False:
+        allowed = False
+    # signature explicit fallback for configured plans
     if feature == "signatures":
-        allowed = bool(features.get("signatures")) or code in SIGNATURE_PLAN_CODES
-        if not allowed:
-            raise HTTPException(status_code=403, detail="Electronic signatures are not available on the current subscription plan")
+        allowed = bool(matrix.get("signatures", False))
+        if feature in features and features.get(feature) is False:
+            allowed = False
+    if not allowed:
+        raise HTTPException(status_code=403, detail={"code": "FEATURE_NOT_AVAILABLE", "feature": feature, "plan": code, "message": f"Feature not available on current plan: {feature}", "upgrade_required": True})
+
+
+def enforce_chat_mode(db: Session, institution_id: UUID, *, is_external: bool) -> None:
+    # SRS 9: Free no chat; Compact internal only; Ultimate internal+external; Enterprise full
+    enforce_feature(db, institution_id, "chat")
+    if is_external:
+        enforce_feature(db, institution_id, "chat_external")
+
+
+def enforce_eoffice_storage(db: Session, institution_id: UUID, additional_bytes: int) -> None:
+    enforce_feature(db, institution_id, "eoffice")
+    state = get_subscription_state(db, institution_id)
+    code = state["code"]
+    sub = state["subscription"]
+    limit = None
+    if sub and sub.custom_limits and "eoffice_storage_bytes" in (sub.custom_limits or {}):
+        limit = sub.custom_limits.get("eoffice_storage_bytes")
+    elif sub and sub.custom_limits and "eoffice_storage_mb" in (sub.custom_limits or {}):
+        mb = sub.custom_limits.get("eoffice_storage_mb")
+        limit = None if mb is None else int(mb) * 1024 * 1024
+    else:
+        limit = STORAGE_LIMIT_BYTES.get(code, 0)
+    if limit is None:
+        raise HTTPException(status_code=400, detail={"code": "PLAN_LIMIT_CONFIGURATION_REQUIRED", "limit": "eoffice_storage_bytes", "message": "Custom eOffice storage limit must be configured."})
+    if limit < 0:
         return
-    if features and features.get(feature) is False:
-        raise HTTPException(status_code=403, detail=f"Feature not available on current plan: {feature}")
+    used = db.query(func.coalesce(func.sum(Document.size_bytes), 0)).filter(Document.institution_id == institution_id, Document.category.in_(["library", "eoffice", "record"])).scalar() or 0
+    if int(used) + int(additional_bytes) > int(limit):
+        raise HTTPException(status_code=403, detail={"code": "PLAN_LIMIT_EXCEEDED", "limit": "eoffice_storage_bytes", "used": int(used), "requested": int(additional_bytes), "maximum": int(limit), "message": "eOffice Libraries storage limit reached.", "upgrade_required": True})
 
 
 
@@ -399,14 +493,15 @@ def update_plan(code: str, payload: dict, request: Request, db: Session = Depend
 def my_subscription(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
     if not current.institution_ids:
         raise HTTPException(status_code=403, detail="No institution context")
-    subscription = db.query(InstitutionSubscription).filter(
-        InstitutionSubscription.institution_id == current.institution_ids[0]
-    ).first()
+    state = get_subscription_state(db, current.institution_ids[0])
+    subscription = state["subscription"]
     if not subscription:
-        return {"plan": "FREE", "limits": DEFAULT_LIMITS["FREE"], "status": "Active"}
+        return {"plan": "FREE", "limits": DEFAULT_LIMITS["FREE"], "status": "Active", "mode": "active", "grace_days_remaining": None}
     return {
         "plan": subscription.plan.code,
         "status": subscription.status,
+        "mode": state["mode"],
+        "grace_days_remaining": state["grace_days_remaining"],
         "limits": subscription.custom_limits or subscription.plan.limits,
         "current_period_end": subscription.current_period_end,
     }
@@ -427,21 +522,20 @@ def change_plan(
         raise HTTPException(status_code=400, detail="No institution context")
     subscription = db.query(InstitutionSubscription).filter(
         InstitutionSubscription.institution_id == institution_id
-    ).first()
+    ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
     now = datetime.now(timezone.utc)
     if subscription:
-        subscription.plan_id = plan.id
-        subscription.status = "Active"
-        subscription.current_period_start = now
-        subscription.current_period_end = now.replace(year=now.year + 1)
-    else:
-        db.add(InstitutionSubscription(
-            institution_id=institution_id,
-            plan_id=plan.id,
-            status="Active",
-            current_period_start=now,
-            current_period_end=now.replace(year=now.year + 1),
-        ))
+        # Preserve historical subscription record (SRS 10.1). Mark old as not current.
+        subscription.is_current = False
+        subscription.status = "Superseded" if subscription.status == "Active" else subscription.status
+    db.add(InstitutionSubscription(
+        institution_id=institution_id,
+        plan_id=plan.id,
+        status="Active",
+        is_current=True,
+        current_period_start=now,
+        current_period_end=now.replace(year=now.year + 1) if now.month != 2 or now.day != 29 else now.replace(year=now.year + 1, day=28),
+    ))
     write_audit(db, current, "SUBSCRIPTION_CHANGED", request, "institution_subscription",
                 details={"plan": plan_code})
     db.commit()
