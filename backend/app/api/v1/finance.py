@@ -288,6 +288,26 @@ def enforce_limit(db: Session, institution_id: UUID, limit_name: str, current_va
     if maximum >= 0 and current_value >= maximum:
         raise HTTPException(status_code=400, detail=f"Plan limit exceeded: {limit_name} ({current_value}/{maximum})")
 
+SIGNATURE_PLAN_CODES = {"COMPACT", "ULTIMATE", "ENTERPRISE"}
+
+def enforce_feature(db: Session, institution_id: UUID, feature: str) -> None:
+    subscription = db.query(InstitutionSubscription).filter(
+        InstitutionSubscription.institution_id == institution_id
+    ).first()
+    code = subscription.plan.code if subscription and subscription.plan else "FREE"
+    features = {}
+    if subscription and subscription.plan and isinstance(subscription.plan.features, dict):
+        features = subscription.plan.features
+    # Explicit fallback for known SRS rule (5.7/3.18): signatures not on Free.
+    if feature == "signatures":
+        allowed = bool(features.get("signatures")) or code in SIGNATURE_PLAN_CODES
+        if not allowed:
+            raise HTTPException(status_code=403, detail="Electronic signatures are not available on the current subscription plan")
+        return
+    if features and features.get(feature) is False:
+        raise HTTPException(status_code=403, detail=f"Feature not available on current plan: {feature}")
+
+
 
 @subscriptions_router.get("/plans", response_model=list[SubscriptionPlanOut])
 def list_plans(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):

@@ -92,3 +92,13 @@
 | Full calendar scheduling/visibility workflow gaps | 5.5 | Partial | Existing meeting conflict/availability retained | Partially Implemented | `collaboration.py` |
 | Case archive endpoint missing | 5.6 | Partial | Added `POST /api/v1/cases/{id}/archive` (Closed->Archived, audit, in-app notification) | Partially Implemented | `cases.py` |
 | E-signature is basic placeholder | 5.7 | Partial | Existing endpoints audited; no fake external provider added | Partially Implemented / Blocked for legal compliance | `signatures.py` |
+
+## SRS Continuation — Advanced Electronic Signatures (5.7)
+
+| Gap | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|
+| SignatureRequest had only basic fields/statuses | Partial | Extended model with case/requested_by/mode/expiry/checksums/void_reason; added Signer/Field/Event models and migration | Partially Implemented | `models/entities.py`, migration `e1f2a3b4c5d6_*` |
+| No status machine / void / send / OTP flow | Partial | Rewrote signatures API with status transitions, send, OTP request/verify, sign, decline, void, events endpoint | Partially Implemented | `api/v1/signatures.py` |
+| No subscription gate for signatures | Missing/incorrect | Added `enforce_feature` and plan-code fallback; seed updated (COMPACT includes signatures) | Implemented (foundation) | `finance.py`, `core/seed.py`, `signatures.py` |
+| No append-only event/checksum evidence | Missing | Added SignatureEvent table and checksum capture on send/completion placeholders | Partially Implemented | `entities.py`, `signatures.py` |
+| Field placement, external links, PDF/certificate generation, reminders, in-person flow | Missing | Not implemented | Missing/Blocked | documented |
