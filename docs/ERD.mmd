@@ -1,0 +1,219 @@
+erDiagram
+    USER ||--o{ USER_SESSION : has
+    USER ||--o{ OTP_VERIFICATION : receives
+    USER ||--o| CLIENT_PROFILE : may_have
+    USER ||--o{ INSTITUTION_MEMBERSHIP : may_have
+    USER ||--o{ AUDIT_LOG : acts
+    USER ||--o{ NOTIFICATION : receives
+    USER ||--o{ NOTIFICATION_PREFERENCE : sets
+
+    ROLE ||--o{ ROLE_PERMISSION : grants
+    PERMISSION ||--o{ ROLE_PERMISSION : included_in
+    ROLE ||--o{ INSTITUTION_MEMBERSHIP : assigned
+
+    INSTITUTION ||--o{ INSTITUTION_MEMBERSHIP : employs
+    INSTITUTION ||--o{ INSTITUTION_CLIENT : serves
+    INSTITUTION ||--o{ CASE : owns
+    INSTITUTION ||--o{ INVOICE : issues
+    INSTITUTION ||--o{ DOCUMENT : stores
+    INSTITUTION ||--o{ INSTITUTION_DOCUMENT : verifies
+    INSTITUTION ||--o{ SUBSCRIPTION : has_history
+    INSTITUTION ||--o| SUBSCRIPTION : current_active
+    INSTITUTION ||--o{ CALENDAR_EVENT : schedules
+    INSTITUTION ||--o{ MEETING : hosts
+    INSTITUTION ||--o{ AUDIT_LOG : scopes
+    INSTITUTION ||--o{ DISBURSEMENT_REQUEST : requests
+
+    SUBSCRIPTION_PLAN ||--o{ SUBSCRIPTION : used_by
+    SUBSCRIPTION_PLAN ||--o{ PLAN_FEATURE : defines
+    SUBSCRIPTION ||--o{ SUBSCRIPTION_PAYMENT : billed_by
+
+    CLIENT_PROFILE ||--o{ INSTITUTION_CLIENT : linked_to
+    CLIENT_PROFILE ||--o{ CASE_PARTICIPANT : participates
+    INSTITUTION_CLIENT }o--|| INSTITUTION : belongs_to
+    INSTITUTION_CLIENT }o--|| CLIENT_PROFILE : identifies
+
+    CASE ||--o{ CASE_PARTICIPANT : has
+    CASE ||--o{ CASE_ASSIGNMENT : assigned
+    CASE ||--o{ CASE_LOG : records
+    CASE ||--o{ DOCUMENT : contains
+    CASE ||--o{ INVOICE : bills
+    CASE ||--o{ MEETING : schedules
+    CASE ||--o{ CHAT_THREAD : discusses
+    CASE ||--o{ CALENDAR_EVENT : relates
+    CASE ||--o{ CASE_STATUS_HISTORY : tracks
+    CASE ||--o| CASE_ACCESS_POLICY : configures
+    CASE ||--o{ CASE_INVITATION : shares
+
+    CASE_PARTICIPANT }o--|| CASE : for_case
+    CASE_PARTICIPANT }o--|| CLIENT_PROFILE : is_client
+    CASE_PARTICIPANT }o--o| INSTITUTION_CLIENT : within_institution
+
+    INVOICE ||--o{ PAYMENT : settled_by
+    INVOICE ||--o{ INVOICE_ITEM : contains
+    PAYMENT ||--o{ REFUND : may_have
+    PAYMENT ||--o{ FINANCIAL_TRANSACTION : posts
+    REFUND ||--o{ FINANCIAL_TRANSACTION : posts_reversal
+    DISBURSEMENT_REQUEST ||--o{ DISBURSEMENT_DOCUMENT : supported_by
+    DISBURSEMENT_REQUEST ||--o{ FINANCIAL_TRANSACTION : settles
+
+    DOCUMENT ||--o{ DOCUMENT_VERSION : versions
+    DOCUMENT ||--o{ DOCUMENT_VERIFICATION : reviewed
+    DOCUMENT ||--o{ SIGNATURE_REQUEST : requires
+    SIGNATURE_REQUEST ||--o{ SIGNATURE : receives
+    DOCUMENT ||--o{ DOCUMENT_ACCESS_LOG : accessed
+
+    MEETING ||--o{ MEETING_PARTICIPANT : includes
+    MEETING ||--o{ MEETING_INVITATION : invites
+    MEETING ||--o{ MEETING_AUDIT_LOG : audits
+
+    CHAT_THREAD ||--o{ CHAT_MESSAGE : contains
+    CHAT_THREAD ||--o{ CHAT_PARTICIPANT : includes
+
+    LEGAL_SOURCE ||--o{ LEGAL_SEARCH_RESULT : provides
+    LEGAL_SEARCH ||--o{ LEGAL_SEARCH_RESULT : returns
+
+    USER {
+      uuid id PK
+      string email UK
+      string phone UK
+      string password_hash
+      string full_name
+      string crn UK "nullable; client reference"
+      string pin_hash "nullable"
+      boolean is_active
+      boolean is_superadmin
+      string system_admin_role_code "nullable"
+      datetime created_at
+    }
+    CLIENT_PROFILE {
+      uuid id PK
+      uuid user_id FK UK
+      string identity_mobile_normalized
+      string identity_nin_hash
+      string identity_nin_masked
+      string status
+      datetime created_at
+    }
+    INSTITUTION {
+      uuid id PK
+      string institution_code UK
+      string name
+      string crn UK
+      string status
+      string timezone
+      datetime approved_at
+      datetime created_at
+    }
+    INSTITUTION_CLIENT {
+      uuid id PK
+      uuid institution_id FK
+      uuid client_profile_id FK
+      string local_reference "optional"
+      string status
+      datetime created_at
+      unique institution_id_client_profile_id
+    }
+    CASE {
+      uuid id PK
+      uuid institution_id FK
+      string case_number "CRN/case ref; unique within institution"
+      string title
+      string category
+      string status
+      uuid primary_client_id FK "nullable legacy"
+      datetime opened_at
+      datetime closed_at
+      datetime created_at
+      unique institution_id_case_number
+    }
+    CASE_PARTICIPANT {
+      uuid id PK
+      uuid case_id FK
+      uuid client_profile_id FK
+      uuid institution_client_id FK "nullable"
+      string role "primary|joint|authorized"
+      string status
+      datetime added_at
+      unique case_id_client_profile_id
+    }
+    CASE_ASSIGNMENT {
+      uuid id PK
+      uuid case_id FK
+      uuid staff_membership_id FK
+      string status
+      datetime assigned_at
+      datetime unassigned_at
+    }
+    INVOICE {
+      uuid id PK
+      uuid institution_id FK
+      uuid case_id FK
+      uuid client_profile_id FK
+      string number UK_per_institution
+      decimal amount
+      string currency "TZS"
+      string status "Pending|Paid|Expired|Reissued|Voided"
+      datetime due_at
+      datetime paid_at
+      datetime created_at
+    }
+    PAYMENT {
+      uuid id PK
+      uuid invoice_id FK
+      decimal amount
+      string status
+      string method
+      string provider_reference UK
+      string verification_source
+      datetime verified_at
+      datetime created_at
+    }
+    REFUND {
+      uuid id PK
+      uuid payment_id FK
+      decimal amount
+      string status
+      date payment_date_basis
+      date requested_at
+      string eligibility_result
+      string institution_decision
+      string admin_decision
+      string gateway_reference
+      datetime created_at
+    }
+    DISBURSEMENT_REQUEST {
+      uuid id PK
+      uuid institution_id FK
+      decimal amount
+      string status
+      string supporting_document_refs
+      uuid reviewed_by FK
+      uuid account_approved_by FK
+      string settlement_reference
+      datetime created_at
+    }
+    SUBSCRIPTION {
+      uuid id PK
+      uuid institution_id FK
+      uuid plan_id FK
+      string status
+      boolean is_current
+      datetime current_period_start
+      datetime current_period_end
+      datetime grace_period_end "expiry + 10 days"
+      json custom_limits
+      datetime created_at
+    }
+    AUDIT_LOG {
+      uuid id PK
+      uuid actor_user_id FK
+      uuid institution_id FK "nullable"
+      string action
+      string entity_type
+      uuid entity_id
+      string status
+      json details
+      string ip_address
+      datetime created_at
+    }

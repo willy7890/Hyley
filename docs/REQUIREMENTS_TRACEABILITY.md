@@ -1,191 +1,43 @@
-# Requirements Traceability Matrix
+# Requirements Traceability Matrix (Consolidated)
 
-## Overview
-This document maps all implemented features to their corresponding requirement IDs from the SRS, SDD, and ERD specifications.
+## Sources
+- Consolidated SRS: `docs/SRS.md`
+- ERD: `docs/ERD.md` / `docs/ERD.mmd`
+- DB design: `docs/DATABASE_DESIGN.md`
+- Open decisions: `docs/OPEN_DECISIONS.md`
+- Detailed implementation trace: `docs/requirements/REQUIREMENTS_TRACEABILITY.md`
+- Gap analysis: `docs/requirements/GAP_ANALYSIS.md`
 
-## Requirement Categories
+## Matrix (Key Requirements)
 
-### Functional Requirements
+| Requirement ID | Requirement | SRS Section | ERD Entities | Acceptance Test | Status |
+|---|---|---|---|---|---|
+| BR-001 | Subscription billing monthly | 5 / 4.8 | SubscriptionPlan, Subscription, SubscriptionPayment | AT-SUB-001 monthly billing/status | Partially implemented |
+| BR-002 | 10-day grace period after expiry | 5 / 4.8 | Subscription | AT-SUB-002 grace then read-only | Implemented (gated paths); grace permissions pending |
+| BR-003 | Client identity matching = mobile + NIN | 5 / 4.1 | User, ClientProfile, OtpCode | AT-ID-001 duplicate prevention | Partially implemented |
+| BR-004 | Calendar conflicts across whole institution | 5 / 4.5 | Meeting, CalendarEvent, MeetingParticipant | AT-CAL-001/002 conflict/race | Implemented (backend check) |
+| BR-005 | Banking gateways; platform is transaction record | 5 / 4.3 | Payment, FinancialTransaction, Invoice | AT-PAY-001..004 | Partially implemented; provider pending |
+| BR-006 | Disbursement request+docs+account approval | 5 / 4.4 | DisbursementRequest, DisbursementDocument, FinancialTransaction | AT-DIS-001 | Partially implemented |
+| BR-007 | Refund deadline 5 working days from payment date | 5 / 4.4 | Refund, Payment, FinancialTransaction | AT-REF-001 | Partially implemented (weekends only) |
+| BR-008 | Joint case: shared CRN, each own OTP/account | 5 / 4.2 | Case, CaseParticipant, User, OtpCode | AT-CASE-004/028 | Partially implemented (model gap) |
+| BR-009 | Visitors become clients with accounts | 5 / 4.1 | User, ClientProfile, InstitutionClient | AT-REG-001 | Partially implemented |
+| BR-010 | TanzLII/NALIS live queries | 5 / 4.7 | LegalSource, LegalSearch, LegalSearchResult | AT-LEGAL-001 | Blocked (agreements/creds) |
+| BR-011 | Native in-house video service | 5 / 4.5 | Meeting, MeetingParticipant, MeetingAuditLog | AT-MEET-001 | Blocked (media infra) |
+| BR-012 | English only at launch | 5 / 7 | - | AT-LOC-001 | Implemented |
+| BR-013 | Data retention follows Tanzanian law | 5 / 6 | AuditLog, FinancialTransaction, ConsentRecord, DataRetentionPolicy | AT-SEC-RET-001 | Partially documented |
+| BR-014 | Initial release excludes Legal Official/Client web apps | 5 / 9 | - | AT-REL-001..003 | Not enforced in repo packaging |
+| FR-AUTH-001 | Staff/Admin credentials + MFA | 4.1 | User, OtpCode, UserSession | AT-AUTH-001 | Partially implemented |
+| FR-AUTH-002 | Client CRN + OTP/PIN | 4.1 | User, OtpCode | AT-AUTH-002 | Implemented (existing) |
+| FR-CASE-001 | Client can hold cases across multiple institutions | 4.2 | ClientProfile, InstitutionClient, Case, CaseParticipant | AT-CASE-001 | Partially implemented |
+| FR-CASE-003 | Case belongs to one institution; case number unique within institution | 4.2 | Case, Institution | AT-CASE-003 | Implemented (code/migration) |
+| FR-FIN-002 | Unpaid invoice does not log case | 4.3 | Invoice, Case | AT-PAY-001 | Implemented (existing flow) |
+| FR-FIN-003 | Verified payment logs/activates case | 4.3 | Payment, Invoice, Case, FinancialTransaction | AT-PAY-002 | Implemented (manual verification) |
+| FR-FIN-005 | Duplicate payment callbacks idempotent | 4.3 | Payment | AT-PAY-003 | Partially implemented (tx id unique) |
+| FR-FIN-006 | Expired invoice reissue preserves history | 4.3 | Invoice, AuditLog | AT-PAY-004 | Implemented |
+| FR-FIN-007 | Paid invoice cannot be voided | 4.3 | Invoice | AT-PAY-005 | Implemented |
+| NFR-SEC-001 | RBAC on every protected backend operation | 6 | Role, Permission, RolePermission, UserSession | AT-AUTHZ-001 | Partially implemented |
+| NFR-SEC-002 | Tenant isolation on every tenant-owned query | 6 | all tenant-owned entities | AT-TENANT-001 | Partially implemented/tests exist |
+| NFR-SEC-006 | Financial/audit records append-only | 6 | FinancialTransaction, AuditLog, Refund | AT-FIN-INT-001 | Partially implemented |
 
-| Req ID | Description | Status | Related Files |
-|--------|-------------|--------|---------------|
-| FR-01 | Administrator portal dashboard with statistics | Planned | frontend/src/pages/Dashboard.tsx |
-| FR-02 | Institution management (CRUD operations) | Planned | backend/app/modules/institutions/ |
-| FR-03 | Institution verification (Business Licence, NIN, Company Certificate) | Planned | backend/app/modules/verification/ |
-| FR-04 | User management with roles and permissions | Planned | backend/app/modules/authentication/ |
-| FR-05 | Financial management dashboard | Planned | backend/app/modules/finance/ |
-| FR-06 | Subscription management (FREE, COMPACT, ULTIMATE, ENTERPRISE) | Planned | backend/app/modules/subscriptions/ |
-| FR-07 | System monitoring dashboard | Planned | backend/app/modules/monitoring/ |
-| FR-08 | Security and audit logging | Planned | backend/app/modules/audit/ |
-| FR-09 | Support ticket management | Planned | backend/app/modules/support/ |
-| FR-10 | Notification management | Planned | backend/app/modules/notifications/ |
-| FR-11 | System settings configuration | Planned | backend/app/modules/settings/ |
-| FR-12 | Backup and recovery procedures | Planned | backend/app/modules/backup/ |
-| FR-13 | Document and file storage | Planned | backend/app/modules/documents/ |
-| FR-14 | Centralized API for Flutter applications | Planned | backend/app/api/v1/ |
-| FR-15 | Tenant isolation per institution | Planned | backend/app/modules/institutions/ |
-| FR-16 | Role-based access control | Planned | backend/app/core/security.py |
-| FR-17 | Audit trail and immutable logs | Planned | backend/app/modules/audit/ |
-| FR-18 | Payment processing and reconciliation | Planned | backend/app/modules/payments/ |
-| FR-19 | Invoice management | Planned | backend/app/modules/invoices/ |
-| FR-20 | Search and filtering across entities | Planned | backend/app/modules/law_search/ |
-
-### Non-Functional Requirements
-
-| Req ID | Description | Status |
-|--------|-------------|--------|
-| NFR-01 | Response latency < 2 seconds for average API calls | Planned |
-| NFR-02 | 99.9% uptime SLA | Planned |
-| NFR-03 | GDPR-compliant data handling | Planned |
-| NFR-04 | Secure password hashing (Argon2id) | Planned |
-| NFR-05 | Input validation using Zod/Pydantic | Planned |
-| NFR-06 | OpenAPI documentation generation | Planned |
-| NFR-07 | PostgreSQL with proper indexing | Planned |
-| NFR-08 | Redis caching where justified | Planned |
-| NFR-09 | Docker-ready deployment | Planned |
-| NFR-10 | Automated CI/CD pipeline | Planned |
-
-### User Roles and Permissions
-
-| Role | Permissions |
-|------|-------------|
-| SUPER_ADMIN | All permissions across all institutions |
-| ADMIN | Institution-specific permissions |
-| VIEWER | Read-only access |
-| MODERATOR | Verification and review permissions |
-
-### Business Rules
-
-| Rule ID | Description |
-|---------|-------------|
-| BR-01 | Institution statuses follow: Draft, Pending Verification, Under Review, More Information Required, Approved, Rejected, Suspended |
-| BR-02 | Client funds must remain separate from platform revenue |
-| BR-03 | Financial records are append-only; corrections use reversals/adjustments |
-| BR-04 | System administrators have role-based, audited access |
-| BR-05 | A CRN alone must never grant access to confidential information |
-| BR-05 | One institution cannot access another institution's confidential records |
-
-### Database Entities
-
-| Entity | Description |
-|--------|-------------|
-| users | Administrator accounts |
-| administrators | Admin profiles |
-| admin_roles | Role definitions |
-| permissions | Permission definitions |
-| role_permissions | Many-to-many relationship |
-| institutions | Institution entities |
-| institution_documents | Verification documents |
-| document_verifications | Verification workflow states |
-| institution_staff | Staff members |
-| clients | Client entities |
-| case_assignments | Case assignments |
-| cases | Legal cases |
-| case_logs | Case activity logs |
-| invoices | Billing invoices |
-| payments | Payment records |
-| financial_transactions | Ledger entries |
-| refunds | Refund requests |
-| bank_accounts | Institution bank accounts |
-| disbursement_requests | Disbursal requests |
-| subscription_plans | Plan definitions |
-| plan_limits | Feature limits per plan |
-| plan_features | Feature flags per plan |
-| institution_subscriptions | Institutional plan assignments |
-| subscription_payments | Subscription payment records |
-| notifications | Notification templates |
-| notification_deliveries | Delivery status tracking |
-| support_tickets | Support request tickets |
-| support_messages | Ticket conversation messages |
-| audit_logs | Immutable audit trail |
-| security_events | Security-related events |
-| documents | General document storage |
-| signature_requests | Electronic signature requests |
-
-### Workflows
-
-| Workflow ID | Description |
-|-------------|-------------|
-| WR-01 | Institution registration and verification workflow |
-| WR-02 | Administrator login and session management |
-| WR-03 | Subscription plan enrollment and upgrade |
-| WR-04 | Payment processing and reconciliation |
-| WR-05 | Document upload and verification workflow |
-| WR-06 | Support ticket creation and resolution |
-| WR-07 | Notification delivery and failure handling |
-
-### Security Requirements
-
-| Req ID | Description |
-|---------|-------------|
-| SEC-01 | Centralized authentication |
-| SEC-02 | Secure password hashing using Argon2id |
-| SEC-03 | Short-lived access tokens |
-| SEC-04 | Secure refresh-token rotation and revocation |
-| SEC-05 | Role-based access control on every protected operation |
-| SEC-06 | Permission checks on every backend operation |
-| SEC-07 | Login rate limiting |
-| SEC-08 | OTP rate limiting |
-| SEC-09 | Input validation and sanitization |
-| SEC-10 | SQL injection protection (parameterized queries) |
-| SEC-11 | XSS protection |
-| SEC-12 | CSRF protection where cookie-based auth requires it |
-| SEC-13 | Secure CORS configuration |
-| SEC-14 | Secure HTTP headers (Helmet) |
-| SEC-15 | File upload validation (size, type) |
-| SEC-16 | File access authorization |
-| SEC-17 | Audit logging (append-only, protected) |
-| SEC-18 | Secrets protection (env vars, secrets manager) |
-| SEC-19 | Multi-factor authentication support |
-| SEC-20 | Cross-institution data isolation |
-
-### API Requirements
-
-| Req ID | Description |
-|---------|-------------|
-| API-01 | Base path /api/v1/ |
-| API-02 | OpenAPI/Swagger documentation |
-| API-03 | JSON request/response schemas |
-| API-04 | Pagination support |
-| API-05 | Filtering and sorting |
-| API-06 | Upload contracts for document endpoints |
-| API-07 | Error response format |
-| API-08 | Authentication requirements per endpoint |
-| API-09 | Permission requirements per endpoint |
-| API-10 | WebSocket contracts where specified |
-
-### Acceptance Criteria
-
-| Criteria ID | Description |
-|-------------|-------------|
-| AC-01 | React app builds without errors |
-| AC-02 | FastAPI app starts and connects to PostgreSQL |
-| AC-03 | Alembic migrations run successfully |
-| AC-04 | Authentication flow works end-to-end |
-| AC-05 | Institution creation and verification workflow works |
-| AC-06 | Tenant isolation proves one institution cannot access another's records |
-| AC-07 | Subscription plan limits are enforced by backend |
-| AC-08 | Audit logs are append-only and cannot be altered |
-| AC-09 | OpenAPI documentation is generated and accessible |
-| AC-10 | Admin dashboard renders with all statistical modules |
-
-### Security Events
-
-| Event Type | Description |
-|------------|-------------|
-| LOGIN_SUCCESS | Successful administrator login |
-| LOGIN_FAILED | Failed login attempt |
-| LOGOUT | Administrator logout |
-| PERMISSION_DENIED | Unauthorized access attempt |
-| ACCOUNT_SUSPENSION | Institution or account suspension |
-| DOCUMENT_VERIFICATION | Document verification status change |
-| SUBSCRIPTION_CHANGE | Plan upgrade/downgrade |
-| PAYMENT_SUCCESS | Successful payment transaction |
-| PAYMENT_FAILED | Failed payment transaction |
-
-## Traceability Index
-
-- Every implemented feature must have at least one corresponding Req ID
-- No feature should be implemented without a requirement
-- Changes to requirements must update this matrix
-- Tests must trace back to requirement IDs
+## Unresolved Requirements
+All items in `docs/OPEN_DECISIONS.md` are unresolved and must not be marked as confirmed: payment provider selection, grace-period permissions, meeting limits/recording, invitee permissions, public meeting access model, holiday calendar, NIN/retention/consent operational details, TanzLII/NALIS/video agreements.

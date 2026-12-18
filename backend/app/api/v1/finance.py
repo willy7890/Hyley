@@ -22,7 +22,7 @@ subscriptions_router = APIRouter(prefix="/subscriptions", tags=["Subscriptions"]
 
 def _refresh_invoice_expiry(invoice: Invoice) -> None:
     # SRS 5.3 A4: unpaid invoice expires after one month (due_at or issued_at+30 days).
-    if invoice.status in {"Paid", "Voided", "Expired"}:
+    if invoice.status in {"Paid", "Voided", "Expired", "Reissued"}:
         return
     now = datetime.now(timezone.utc)
     due = invoice.due_at
@@ -125,6 +125,8 @@ def record_payment(
         raise HTTPException(status_code=409, detail="Invoice is expired; payment reference is invalid")
     if invoice.status == "Voided":
         raise HTTPException(status_code=409, detail="Invoice is voided and cannot be paid")
+    if invoice.status == "Reissued":
+        raise HTTPException(status_code=409, detail="Invoice has been reissued; use the new payment reference")
     if invoice.status == "Paid":
         raise HTTPException(status_code=409, detail="Invoice is already paid")
     if db.query(Payment).filter(Payment.transaction_id == payload.transaction_id).first():
@@ -207,17 +209,29 @@ def reissue_invoice(
         raise HTTPException(status_code=409, detail="Only expired or voided invoices can be reissued")
     old_number = invoice.number
     count = db.query(Invoice).filter(Invoice.institution_id == invoice.institution_id).count() + 1
-    invoice.number = f"INV-{datetime.now(timezone.utc).year}-{count:05d}"
-    invoice.status = "Pending"
+    new_number = f"INV-{datetime.now(timezone.utc).year}-{count:05d}"
     from datetime import timedelta
-    invoice.issued_at = datetime.now(timezone.utc)
-    invoice.due_at = datetime.now(timezone.utc) + timedelta(days=30)
-    invoice.paid_at = None
+    # Preserve original invoice history (SRS 5.3/10.3.3). Mark original as Reissued and create a new invoice.
+    invoice.status = "Reissued"
+    new_invoice = Invoice(
+        institution_id=invoice.institution_id,
+        client_id=invoice.client_id,
+        case_id=invoice.case_id,
+        number=new_number,
+        amount=invoice.amount,
+        currency=invoice.currency,
+        status="Pending",
+        description=(invoice.description or "") + f"\n[REISSUED_FROM {old_number}]",
+        issued_at=datetime.now(timezone.utc),
+        due_at=datetime.now(timezone.utc) + timedelta(days=30),
+    )
+    db.add(new_invoice)
+    db.flush()
     write_audit(db, current, "INVOICE_REISSUED", request, "invoice", invoice.id,
-                details={"old_reference": old_number, "new_reference": invoice.number})
+                details={"old_invoice_id": str(invoice.id), "old_reference": old_number, "new_invoice_id": str(new_invoice.id), "new_reference": new_number})
     db.commit()
-    db.refresh(invoice)
-    return {"id": invoice.id, "status": invoice.status, "number": invoice.number, "old_reference": old_number}
+    db.refresh(new_invoice)
+    return {"id": new_invoice.id, "status": new_invoice.status, "number": new_invoice.number, "old_reference": old_number, "reissued_from_invoice_id": invoice.id}
 
 
 @router.get("/ledger", response_model=list)

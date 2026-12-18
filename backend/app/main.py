@@ -118,9 +118,22 @@ async def generic_exception_handler(request: Request, exc: Exception):
 # Health check endpoint
 @app.get("/health/", include_in_schema=False)
 async def health_check():
-    """Health check for load balancers and monitoring."""
+    """Health check for load balancers and monitoring. Reports actual DB check."""
+    from sqlalchemy import text as sa_text
+    from .core.database import SessionLocal
+    db_status = "ok"
+    try:
+        db = SessionLocal()
+        try:
+            db.execute(sa_text("SELECT 1"))
+        finally:
+            db.close()
+    except Exception:
+        db_status = "error"
+    overall = "healthy" if db_status == "ok" else "degraded"
     return {
-        "status": "healthy",
+        "status": overall,
+        "checks": {"database": db_status},
         "timestamp": datetime.utcnow().isoformat(),
         "environment": ENVIRONMENT,
     }
