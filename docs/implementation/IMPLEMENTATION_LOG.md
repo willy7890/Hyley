@@ -177,3 +177,41 @@ Processed SRS Page 5 only: staff management/deactivation/reassignment basics, su
 
 ### Limitations
 - No PDF field placement/rendering UI, no signed PDF/certificate generation, no real SMS/email provider, no external secure signing link endpoints, no reminder scheduler, no in-person signing workflow, no checksum verification endpoint. No legal-compliance claim.
+
+## 2026-12-18 — SRS Section 6 (Legal Official Mobile) Audit
+
+### Scope
+Audited Section 6 requirements against existing Legal Official mobile scaffold and backend capabilities.
+
+### Code changes
+- No mobile/backend production code changed in this pass (no Flutter SDK available to build/test; avoiding fake/non-functional UI claims).
+
+### Evidence inspected
+- `mobile/legal_official_app/lib/main.dart` (only Dart source present): login, home shell, dashboard, cases list, clients list, messages placeholder, more/logout/theme.
+- Backend endpoint inventory from prior passes (auth/cases/finance/collaboration/admin etc.).
+
+### Tests executed
+- `flutter --version` ❌ NOT EXECUTED (Flutter not installed in environment).
+- No mobile unit/widget/integration tests run.
+
+### Outcome
+- Created module-by-module checklist: `docs/requirements/SECTION_6_MOBILE_MODULE_CHECKLIST.md`.
+- Documented Section 6 as largely not implemented/blocked for mobile runtime and external integrations.
+
+## 2026-12-18 — SRS Section 7 (Client Environment Mobile) / 7.1
+
+### Code changes
+- `backend/app/models/entities.py` — added `CaseAccessInvitation` model.
+- `backend/app/api/v1/cases.py` — added case team-invite endpoints (list/create/accept/revoke/disable) with hashed token, expiry, case scoping, audit records.
+- `backend/app/api/v1/auth.py` — added session/device management endpoints (`GET /auth/sessions`, revoke one, revoke all).
+- `backend/migrations/versions/f2a3b4c5d6e7_srs71_case_access_invites.py` — additive migration for case access invitations.
+
+### Tests executed
+- `python3 -m py_compile backend/app/models/entities.py backend/app/api/v1/cases.py backend/app/api/v1/auth.py backend/migrations/versions/f2a3b4c5d6e7_srs71_case_access_invites.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+- Flutter tests/build ❌ NOT EXECUTED (Flutter SDK not installed).
+
+### Notes
+- Email delivery for invitations is not integrated; API returns token for controlled/testing use but does not claim email sent.
+- 7.1B limited public access intentionally not implemented (specs missing).
+- Client mobile app remains scaffold-level for most Section 7 modules.

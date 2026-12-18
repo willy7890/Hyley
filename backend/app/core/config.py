@@ -56,3 +56,6 @@ EMAIL_FROM = os.getenv("EMAIL_FROM", "no-reply@courtplatform.com")
 FEATURE_SMS_NOTIFICATIONS = os.getenv("FEATURE_SMS_NOTIFICATIONS", "False").lower() == "true"
 FEATURE_PUSH_NOTIFICATIONS = os.getenv("FEATURE_PUSH_NOTIFICATIONS", "True").lower() == "true"
 FEATURE_ENTERPRISE_FEATURES = os.getenv("FEATURE_ENTERPRISE_FEATURES", "False").lower() == "true"
+
+# Case access sharing (SRS 7.1)
+CASE_INVITE_EXPIRY_HOURS = int(os.getenv("CASE_INVITE_EXPIRY_HOURS", "72"))

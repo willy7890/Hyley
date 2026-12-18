@@ -769,6 +769,48 @@ class CaseViewPreference(Base):
 
     __table_args__ = (UniqueConstraint("user_id", "case_id", name="uq_case_view_pref_user_case"),)
 
+class CaseAccessInvitation(Base):
+    """Client case-level team invitation (SRS 7.1A)."""
+    __tablename__ = "case_access_invitations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    case_id = Column(UUID(as_uuid=True), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
+    invited_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    invitee_email = Column(String(255), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    status = Column(String(20), nullable=False, default="Pending")  # Pending|Accepted|Revoked|Expired
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    accepted_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    otp_hash = Column(String(255), nullable=True)
+    otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    otp_attempts = Column(Integer, default=0, nullable=False)
+    otp_verified_at = Column(DateTime(timezone=True), nullable=True)
+    token_used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+
+class CasePublicAccess(Base):
+    """Per-case limited public access configuration (SRS 7.1B). All switches default OFF."""
+    __tablename__ = "case_public_access"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    case_id = Column(UUID(as_uuid=True), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
+    public_token = Column(String(64), nullable=False, unique=True, index=True)
+    updates_enabled = Column(Boolean, default=False, nullable=False)
+    chats_enabled = Column(Boolean, default=False, nullable=False)
+    calendar_enabled = Column(Boolean, default=False, nullable=False)
+    notifications_enabled = Column(Boolean, default=False, nullable=False)
+    meetings_enabled = Column(Boolean, default=False, nullable=False)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    updated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
 
 class AccountTransferRequest(Base):
     """Institution administrator ownership transfer (SRS 4 B)."""

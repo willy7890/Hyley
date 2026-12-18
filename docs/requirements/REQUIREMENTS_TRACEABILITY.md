@@ -157,3 +157,43 @@ This is the cumulative SRS traceability register. Updated per processed SRS page
 | SRS5.7-12 | Client visibility/privacy; timeline events | PARTIALLY IMPLEMENTED | List filters clients to own signer_email; events endpoint restricts non-staff | No case timeline integration; no internal-note separation for signature workflow. |
 | SRS5.7-13 | Institution logo/seal branding on signed docs | BLOCKED (dependency) | No branding application implemented | Depends on SRS 3.18 details; do not invent specs. |
 | SRS5.7-14 | Subscription restriction: Compact/Ultimate/Enterprise only, not Free | IMPLEMENTED (backend foundation) | `enforce_feature(...,"signatures")` in finance; called on create/send; seed updated to include COMPACT signatures | Existing seeded DB plans may need manual update/migration data patch. |
+
+## SRS Section 6 — Legal Official Environment (Mobile) (Audited: 2026-12-18)
+
+| Req ID | Requirement (summary) | Status | Evidence (code/API/tests) | Notes / Action |
+|---|---|---|---|---|
+| S6-MOD-01 | Dashboard with required totals/stats/navigation | PARTIALLY IMPLEMENTED | `mobile/legal_official_app/lib/main.dart` scaffold shows cases/users/documents/alerts from `/admin/dashboard` | Missing required clients/invoices/meetings/unread totals, litigation/non-litigation grouping, tap-through filters. |
+| S6-MOD-02 | Registry module | PARTIALLY IMPLEMENTED | Mobile has basic clients list; backend client endpoints exist | Missing register visitor/edit/search/counts/permissions UX. |
+| S6-MOD-03 | Invoices module | NOT IMPLEMENTED (mobile) | No mobile screen; backend partial | Needs full mobile UI + backend lifecycle/report integration. |
+| S6-MOD-04 | Case Register module | NOT IMPLEMENTED (mobile) | Cases list only | Missing required actions/grouping/workflow. |
+| S6-MOD-05 | Case Logs module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-06 | Meetings module | BLOCKED | No screen; no real-time meeting infra integrated | Depends on meeting infrastructure and mobile platform capabilities. |
+| S6-MOD-07 | Chat module | NOT IMPLEMENTED | Messages placeholder only | Missing real chat UI/features. |
+| S6-MOD-08 | Staff module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-09 | Updates/Notifications module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-10 | Calendar module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-11 | Law Search (TanzLII/NALIS live) | BLOCKED | No mobile screen; backend search is DB-scoped placeholder | External source access/API integration not available/verified. |
+| S6-MOD-12 | Subscription module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-13 | eOffice module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-14 | Case Tracker module | NOT IMPLEMENTED | No screen | Missing. |
+| S6-MOD-15 | Settings module | PARTIALLY IMPLEMENTED | More screen: theme toggle + logout | Missing profile edit, notification channels, account transfer UI. |
+| S6-MOD-16 | Support & Feedback module | NOT IMPLEMENTED | No screen | Missing; disbursement rules dependency. |
+| S6-MOD-17 | Cross-module integration | NOT IMPLEMENTED | Mobile scaffold not wired to required workflows | Blocked by missing modules. |
+| S6-MOD-18 | Mobile UX/navigation quality | PARTIALLY IMPLEMENTED | Basic Flutter scaffold/nav/login/session bootstrap exists | Most required modules/flows absent; no Android/iOS runtime test in env. |
+
+## SRS Section 7 — Client Environment (Mobile) (Audited: 2026-12-18)
+
+| Req ID | Requirement (summary) | Status | Evidence | Notes |
+|---|---|---|---|---|
+| S7-2.1 | Registry: link case, switch institution profiles, remove linked case from view, isolation | Partially Implemented | `cases.py` link-crn request/confirm, my_institutions, hide/unhide; `CaseViewPreference` | Mobile UI missing; profile switching context not implemented. |
+| S7-2.2 | Invoices: pending/paid/expired, separated by case/institution, pay eligible, download/print/share, block expired refs, accurate statuses | Partially Implemented | `finance.py` invoices list scoped + expiry guard; mobile More->Invoices | No client payment flow/download/print/share; no case/institution grouping UI. |
+| S7-2.3 | Case logs: open/closed per institution, counts by category, details/attachments, permissions | Partially Implemented | `/clients/me/cases`, tracker, docs/case access controls | Missing tabs/counts/attachment UI. |
+| S7-2.4 | Meetings: invitations/join/book/confirm/propose alternative, blocked unavailable dates, synced | Missing/Partial | meetings/calendar availability endpoints exist | No invitation/proposal workflow or UI. |
+| S7-2.5 | Chat: case-profile comms, attachments/replies/downloads, correct association, no unauthorized access | Partially Implemented | collaboration chat scoped; published-only for clients | Mobile UI basic; no attachments/download/reply UX. |
+| S7-2.6 | Case tracker published-only chronological timeline | Partially Implemented | `/cases/{id}/tracker` returns published logs only | Missing required event types (invoices/meetings/messages/calendar). |
+| S7-2.7 | Calendar published activities/meetings, propose dates, no private events | Partial/Missing | calendar/availability endpoints | No client-published filtering/proposal workflow/UI. |
+| S7-2.8 | Updates/notifications deep-link routing and authorization | Partially Implemented | notifications list/read scoped to user | No deep-link metadata/UI routing. |
+| S7-2.9 | Settings: channel prefs, PIN, session/device mgmt, theme, case access sharing | Partially Implemented | `/auth/pin`, new `/auth/sessions` list/revoke/revoke-all; theme in mobile | No channel prefs UI/API; no mobile session/device/PIN UI. |
+| S7-2.10 | Support/feedback/refund requests | Partially Implemented | support tickets/messages exist | No refund/ratings workflow. |
+| S7-7.1A | Team invite per case, secure unique time-limited token, explicit accept, limited access, revoke, audit | Partially Implemented (backend) | `CaseAccessInvitation` model+migration; invite/list/accept/revoke/disable endpoints in `cases.py` | No email delivery integration; no mobile UI; access granted via follower (needs further capability scoping). |
+| S7-7.1B | Limited public access | Blocked/Pending | No public endpoint found | SRS did not supply public-access specs; intentionally not implemented. |
