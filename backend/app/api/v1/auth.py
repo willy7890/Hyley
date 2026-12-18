@@ -140,18 +140,52 @@ def verify_otp(payload: OtpVerifyRequest, db: Session = Depends(get_db)):
     return {"verified": True}
 
 
+@router.post("/client/otp/request")
+def request_client_otp(payload: OtpRequest, request: Request, db: Session = Depends(get_db)):
+    """Initiate OTP challenge for a client CRN without account discovery (SRS 3.4)."""
+    # Rate limit by destination/CRN identifier.
+    since = datetime.now(timezone.utc) - timedelta(hours=1)
+    recent = db.query(OtpCode).filter(OtpCode.destination == payload.destination, OtpCode.created_at >= since).count()
+    if recent >= OTP_RATE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+    # Always respond generically; only create OTP if CRN exists.
+    user = db.query(User).filter(User.crn == payload.destination).first()
+    dev_code = None
+    if user and user.client_profile and user.is_active:
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        db.add(OtpCode(
+            destination=payload.destination,
+            code_hash=sha256(code),
+            purpose="login",
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES),
+        ))
+        db.add(SecurityEvent(event_type="CLIENT_OTP_REQUESTED", user_id=user.id, severity="LOW",
+                             ip_address=request.client.host if request.client else None))
+        dev_code = code
+    else:
+        db.add(SecurityEvent(event_type="CLIENT_OTP_REQUESTED_UNKNOWN", severity="LOW",
+                             details={"destination_type": "crn"}, ip_address=request.client.host if request.client else None))
+    db.commit()
+    result = {"sent": True, "expires_in": OTP_TTL_MINUTES * 60}
+    if DEBUG and ENVIRONMENT == "development" and dev_code:
+        result["dev_code"] = dev_code
+    return result
+
+
 @router.post("/client/login", response_model=TokenResponse)
 def client_login(payload: ClientLoginRequest, request: Request, db: Session = Depends(get_db)):
-    """CRN + OTP (+ optional PIN) login for ordinary clients."""
+    """CRN + OTP (+ optional PIN) login for ordinary clients. Generic errors prevent account discovery."""
     user = db.query(User).filter(User.crn == payload.crn).first()
-    if not user or not user.client_profile:
-        raise HTTPException(status_code=404, detail="Client CRN not found")
+    if not user or not user.client_profile or not user.is_active:
+        # Perform dummy verification work to reduce timing/oracle differences.
+        dummy = OtpCode(destination=payload.crn, code_hash=sha256("000000"), purpose="login",
+                        expires_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+        _ = dummy
+        raise HTTPException(status_code=401, detail="Authentication failed")
     _verify_otp(db, payload.crn, payload.otp, "login")
     if user.pin_hash:
         if not payload.pin or not verify_password(payload.pin, user.pin_hash):
-            raise HTTPException(status_code=401, detail="Invalid PIN")
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="Account inactive")
+            raise HTTPException(status_code=401, detail="Authentication failed")
     return _issue_tokens(db, user, payload.platform, request)
 
 

@@ -167,7 +167,12 @@ def can_access_case(db: Session, case: Case, current: CurrentUser) -> bool:
     if current.is_staff:
         return True
     if current.is_client:
-        return case.client_id == current.client_id
+        if case.client_id == current.client_id:
+            return True
+        from app.models.entities import CaseClient
+        return db.query(CaseClient).filter(
+            CaseClient.case_id == case.id, CaseClient.client_id == current.client_id
+        ).first() is not None
     # Visitor: only if explicitly shared (case_followers)
     return any(u.id == current.id for u in case.followers)
 

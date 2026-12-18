@@ -98,8 +98,16 @@ class InstitutionCreate(BaseModel):
     email: EmailStr | None = None
     phone: str | None = None
     address: str | None = None
+    # Applicant / legal official personal information (SRS 3.1)
+    applicant_full_name: str | None = Field(default=None, min_length=2, max_length=255)
+    applicant_phone: str | None = Field(default=None, max_length=50)
+    applicant_email: EmailStr | None = None
+    applicant_nin: str | None = Field(default=None, min_length=4, max_length=50, repr=False)
+    # Institutional details
+    business_licence_details: str | None = Field(default=None, max_length=2000)
+    company_registration_details: str | None = Field(default=None, max_length=2000)
+    professional_credentials: str | None = Field(default=None, max_length=2000)
     # Password for the administrator account bootstrapped with the institution.
-    # Callers that omit it get a temporary password (development only default).
     admin_password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
@@ -109,6 +117,12 @@ class InstitutionUpdate(BaseModel):
     phone: str | None = None
     address: str | None = None
     status: str | None = None
+    applicant_full_name: str | None = None
+    applicant_phone: str | None = None
+    applicant_email: EmailStr | None = None
+    business_licence_details: str | None = None
+    company_registration_details: str | None = None
+    professional_credentials: str | None = None
 
 
 class InstitutionOut(ORMModel):
@@ -119,6 +133,13 @@ class InstitutionOut(ORMModel):
     subscription_tier: str
     email: str | None = None
     phone: str | None = None
+    applicant_full_name: str | None = None
+    applicant_phone: str | None = None
+    applicant_email: str | None = None
+    applicant_nin_masked: str | None = None
+    business_licence_details: str | None = None
+    company_registration_details: str | None = None
+    professional_credentials: str | None = None
     created_at: datetime
 
 
@@ -144,10 +165,24 @@ class VerificationAction(BaseModel):
 
 class ClientCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=255)
-    email: EmailStr
+    email: EmailStr | None = None
     phone: str | None = None
     password: str | None = None  # if omitted, CRN+OTP onboarding is used
     institution_id: UUID
+    address: str | None = Field(default=None, max_length=500)
+    identification_type: str | None = Field(default=None, max_length=50)
+    identification_number: str | None = Field(default=None, max_length=100, repr=False)
+    issue_type: str = Field(default="NON_LITIGATION", pattern="^(LITIGATION|NON_LITIGATION|litigation|non_litigation)$")
+    issue_description: str | None = Field(default=None, max_length=2000)
+    court_case_number: str | None = Field(default=None, max_length=100)
+    case_title: str | None = Field(default=None, max_length=500)
+
+
+class ClientUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=255)
+    email: EmailStr | None = None
+    phone: str | None = None
+    address: str | None = Field(default=None, max_length=500)
 
 
 class UserBrief(ORMModel):
