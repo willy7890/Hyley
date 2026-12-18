@@ -683,3 +683,25 @@ def confirm_link_crn(payload: dict, request: Request, db: Session = Depends(get_
                 details={"institution_id": str(case.institution_id), "created_profile": created_profile})
     db.commit()
     return {"linked": True, "case_id": case.id, "institution_id": case.institution_id, "created_new_institution_profile": created_profile}
+
+@router.post("/{case_id}/archive", status_code=200)
+def archive_case(
+    case_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("cases.manage")),
+):
+    """SRS 5.6: archive a closed case into eOffice Records (metadata/audit)."""
+    case = get_accessible_case(db, case_id, current)
+    if case.status != "Closed":
+        raise HTTPException(status_code=409, detail="Only closed cases can be archived")
+    _validate_case_status_transition(case.status, "Archived")
+    case.status = "Archived"
+    write_audit(db, current, "CASE_ARCHIVED", request, "case", case.id, details={"case_number": case.case_number})
+    if case.client and case.client.user_id:
+        db.add(Notification(user_id=case.client.user_id, institution_id=case.institution_id,
+                            title="Case archived",
+                            body=f"Your case {case.case_number} has been archived.",
+                            type="in_app"))
+    db.commit()
+    return {"id": case.id, "status": case.status}

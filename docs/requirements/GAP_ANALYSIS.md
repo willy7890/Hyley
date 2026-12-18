@@ -81,3 +81,14 @@
 | Invoice/payment workflow lacked status linkage | C2-C4 | Partial | Invoice creation moves Registered->Invoiced; verified payment moves case to Open (idempotent by tx id) | Partially Implemented | `finance.py` |
 | Holiday/emergency requests + auto suspension/restoration | A4 | Missing | Not implemented (no scheduler/job runner) | NOT IMPLEMENTED | repo inspection |
 | Section 5.3 detailed invoice lifecycle | 5.3 | Not provided | No invention; marked pending | BLOCKED | SRS page text |
+
+## SRS Page 5 Continuation (5.3–5.7)
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Invoice void/reissue/expiry enforcement missing | 5.3 | Partial | Added expiry refresh helper, invoice search/status filter, payment guards for Expired/Voided/Paid, void and reissue endpoints with audit | Partially Implemented | `finance.py` |
+| Automatic background expiration job missing | 5.3 A4 | Missing | Not implemented (no scheduler) | Missing | repo inspection |
+| Send Update workflow missing | 5.4 | Missing | Not implemented | Missing | no case-update model/API |
+| Full calendar scheduling/visibility workflow gaps | 5.5 | Partial | Existing meeting conflict/availability retained | Partially Implemented | `collaboration.py` |
+| Case archive endpoint missing | 5.6 | Partial | Added `POST /api/v1/cases/{id}/archive` (Closed->Archived, audit, in-app notification) | Partially Implemented | `cases.py` |
+| E-signature is basic placeholder | 5.7 | Partial | Existing endpoints audited; no fake external provider added | Partially Implemented / Blocked for legal compliance | `signatures.py` |

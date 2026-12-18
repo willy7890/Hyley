@@ -20,10 +20,27 @@ router = APIRouter(prefix="/finance", tags=["Finance"])
 subscriptions_router = APIRouter(prefix="/subscriptions", tags=["Subscriptions"])
 
 
+def _refresh_invoice_expiry(invoice: Invoice) -> None:
+    # SRS 5.3 A4: unpaid invoice expires after one month (due_at or issued_at+30 days).
+    if invoice.status in {"Paid", "Voided", "Expired"}:
+        return
+    now = datetime.now(timezone.utc)
+    due = invoice.due_at
+    if due is None and invoice.issued_at:
+        from datetime import timedelta
+        due = invoice.issued_at + timedelta(days=30)
+    if due is not None and due.tzinfo is None:
+        due = due.replace(tzinfo=timezone.utc)
+    if due is not None and now > due:
+        invoice.status = "Expired"
+
+
 @router.get("/invoices", response_model=Page[InvoiceOut])
 def list_invoices(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
+    status_filter: str | None = Query(None, alias="status"),
+    search: str | None = None,
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("invoices.view")),
 ):
@@ -32,6 +49,20 @@ def list_invoices(
         query = query.filter(Invoice.institution_id.in_(current.institution_ids))
     if current.is_client:
         query = query.filter(Invoice.client_id == current.client_id)
+    if status_filter:
+        query = query.filter(Invoice.status == status_filter)
+    if search:
+        like = f"%{search}%"
+        query = query.filter((Invoice.number.ilike(like)) | (Invoice.description.ilike(like)))
+    items_for_expiry = query.order_by(Invoice.issued_at.desc()).limit(500).all()
+    changed = False
+    for inv in items_for_expiry:
+        before = inv.status
+        _refresh_invoice_expiry(inv)
+        if inv.status != before:
+            changed = True
+    if changed:
+        db.commit()
     total = query.count()
     items = query.order_by(Invoice.issued_at.desc()).offset((page - 1) * size).limit(size).all()
     return Page(items=items, total=total, page=page, size=size)
@@ -87,6 +118,14 @@ def record_payment(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     institution_scope(invoice.institution_id, current)
+    _refresh_invoice_expiry(invoice)
+    if invoice.status == "Expired":
+        db.commit()
+        raise HTTPException(status_code=409, detail="Invoice is expired; payment reference is invalid")
+    if invoice.status == "Voided":
+        raise HTTPException(status_code=409, detail="Invoice is voided and cannot be paid")
+    if invoice.status == "Paid":
+        raise HTTPException(status_code=409, detail="Invoice is already paid")
     if db.query(Payment).filter(Payment.transaction_id == payload.transaction_id).first():
         raise HTTPException(status_code=409, detail="Duplicate transaction (idempotency)")
     payment = Payment(
@@ -119,6 +158,64 @@ def record_payment(
     write_audit(db, current, "PAYMENT_VERIFIED", request, "payment", payment.id)
     db.commit()
     return {"payment_id": payment.id, "status": payment.status, "case_status": "Open" if invoice.case_id else None}
+
+
+@router.post("/invoices/{invoice_id}/void", status_code=200)
+def void_invoice(
+    invoice_id: UUID,
+    reason: str = Query(..., min_length=3, max_length=500),
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("invoices.manage")),
+):
+    require_approved_institution(db, current)
+    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    institution_scope(invoice.institution_id, current)
+    _refresh_invoice_expiry(invoice)
+    if invoice.status == "Paid":
+        raise HTTPException(status_code=409, detail="Paid invoice cannot be voided; use refund/reversal process")
+    if invoice.status == "Voided":
+        return {"id": invoice.id, "status": invoice.status}
+    old_status = invoice.status
+    invoice.status = "Voided"
+    invoice.description = (invoice.description or "") + f"\n[VOIDED] {reason}"
+    write_audit(db, current, "INVOICE_VOIDED", request, "invoice", invoice.id, details={"reason": reason, "from": old_status})
+    db.commit()
+    return {"id": invoice.id, "status": invoice.status}
+
+
+@router.post("/invoices/{invoice_id}/reissue", status_code=200)
+def reissue_invoice(
+    invoice_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("invoices.manage")),
+):
+    require_approved_institution(db, current)
+    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    institution_scope(invoice.institution_id, current)
+    _refresh_invoice_expiry(invoice)
+    if invoice.status == "Paid":
+        raise HTTPException(status_code=409, detail="Paid invoice cannot be reissued")
+    if invoice.status not in {"Expired", "Voided"}:
+        raise HTTPException(status_code=409, detail="Only expired or voided invoices can be reissued")
+    old_number = invoice.number
+    count = db.query(Invoice).filter(Invoice.institution_id == invoice.institution_id).count() + 1
+    invoice.number = f"INV-{datetime.now(timezone.utc).year}-{count:05d}"
+    invoice.status = "Pending"
+    from datetime import timedelta
+    invoice.issued_at = datetime.now(timezone.utc)
+    invoice.due_at = datetime.now(timezone.utc) + timedelta(days=30)
+    invoice.paid_at = None
+    write_audit(db, current, "INVOICE_REISSUED", request, "invoice", invoice.id,
+                details={"old_reference": old_number, "new_reference": invoice.number})
+    db.commit()
+    db.refresh(invoice)
+    return {"id": invoice.id, "status": invoice.status, "number": invoice.number, "old_reference": old_number}
 
 
 @router.get("/ledger", response_model=list)

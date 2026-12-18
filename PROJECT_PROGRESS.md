@@ -83,3 +83,8 @@
   - A4 holiday/emergency request workflow + scheduled auto suspension/restoration (no scheduler/worker).
   - Full invitation lifecycle, to-do/return/archival workflows, notifications, and UI wiring.
   - Section 5.3 detailed invoice lifecycle pending next SRS page (not invented).
+
+## SRS Page 5 Continuation (5.3–5.7) Status (2026-12-18)
+- Implemented (backend, partial): invoice expiry guard, void/reissue endpoints with audit/permission checks, payment guards for expired/voided/paid invoices, case archive endpoint.
+- Not implemented: Send Update workflow (5.4), full calendar/timetable/proposal workflow (5.5), eOffice folder archiving mechanics (5.6), legally-compliant e-signature flow (5.7).
+- Verification: Python syntax compile PASS for touched files; pytest NOT EXECUTED (deps unavailable).

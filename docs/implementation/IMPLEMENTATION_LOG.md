@@ -139,3 +139,25 @@ Processed SRS Page 5 only: staff management/deactivation/reassignment basics, su
 ### Not implemented / blocked
 - A4 holiday/emergency requests and automatic suspension/restoration (no scheduler/worker model in repo).
 - Full Section 5.3 invoice lifecycle (not provided; intentionally not invented).
+
+## 2026-12-18 — SRS Page 5 Continuation (5.3–5.7)
+
+### Code changes
+- `backend/app/api/v1/finance.py`
+  - Added invoice expiry refresh helper (30-day/ due_at rule), status/search filtering.
+  - Payment now rejects Expired/Voided/Paid invoices and keeps idempotent transaction handling.
+  - Added `POST /finance/invoices/{id}/void` (reason required, cannot void Paid, audited).
+  - Added `POST /finance/invoices/{id}/reissue` (expired/voided only, new reference, audits old/new reference).
+- `backend/app/api/v1/cases.py`
+  - Added `POST /cases/{id}/archive` for Closed->Archived transition with audit and in-app client notification.
+
+### Tests executed
+- `python3 -m py_compile backend/app/api/v1/finance.py backend/app/api/v1/cases.py backend/app/api/v1/signatures.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Not implemented / blocked
+- 5.3 background expiry scheduler/job, print/download/share artifacts, strict Accountant-only role gate.
+- 5.4 Send Update workflow (model/API/UI/notifications/attachments/response tracking).
+- 5.5 full calendar views, weekly timetable, cross-entity institution-wide reservation model, proposal/confirmation workflow.
+- 5.6 eOffice folder structure/storage moves and automatic closure notifications in all paths.
+- 5.7 legally-compliant cryptographic e-signature (no fake implementation added).
