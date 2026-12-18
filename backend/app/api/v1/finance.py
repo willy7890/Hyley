@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import CurrentUser, get_current_user, institution_scope, require_permission, write_audit
+from app.core.deps import CurrentUser, get_current_user, institution_scope, require_approved_institution, require_permission, write_audit
 from app.models.entities import (
     Case, Client, FinancialTransaction, InstitutionSubscription, Invoice,
     Payment, SubscriptionPlan,
@@ -44,6 +44,7 @@ def create_invoice(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("invoices.manage")),
 ):
+    require_approved_institution(db, current)
     institution_id = current.institution_ids[0] if not current.is_superadmin else None
     if not institution_id:
         raise HTTPException(status_code=400, detail="No institution context")
@@ -77,6 +78,7 @@ def record_payment(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("payments.verify")),
 ):
+    require_approved_institution(db, current)
     invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -119,6 +121,43 @@ def list_ledger(
     if not current.is_superadmin:
         query = query.filter(FinancialTransaction.institution_id.in_(current.institution_ids))
     return query.order_by(FinancialTransaction.created_at.desc()).limit(200).all()
+
+
+@router.post("/ledger/{transaction_id}/reverse", status_code=201)
+def reverse_ledger_entry(
+    transaction_id: UUID,
+    reason: str = Query(..., min_length=3, max_length=500),
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("finance.view")),
+):
+    """Create a reversal/adjustment entry. Ledger is append-only (SRS 2.3B)."""
+    original = db.query(FinancialTransaction).filter(FinancialTransaction.id == transaction_id).first()
+    if not original:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    if original.institution_id and not current.is_superadmin:
+        institution_scope(original.institution_id, current)
+    existing_reversal = db.query(FinancialTransaction).filter(
+        FinancialTransaction.reference_type == "reversal",
+        FinancialTransaction.reference_id == original.id,
+    ).first()
+    if existing_reversal:
+        raise HTTPException(status_code=409, detail="Transaction already reversed")
+    reversal = FinancialTransaction(
+        institution_id=original.institution_id,
+        kind="reversal",
+        direction="debit" if original.direction == "credit" else "credit",
+        amount=original.amount,
+        reference_type="reversal",
+        reference_id=original.id,
+        description=f"Reversal: {reason}",
+    )
+    db.add(reversal)
+    write_audit(db, current, "FINANCIAL_REVERSAL_CREATED", request, "financial_transaction", original.id,
+                details={"reason": reason, "reversal_of": str(original.id)})
+    db.commit()
+    db.refresh(reversal)
+    return {"id": reversal.id, "reversal_of": original.id, "amount": str(reversal.amount), "kind": reversal.kind}
 
 
 # --------------------------------------------------------------------------- #

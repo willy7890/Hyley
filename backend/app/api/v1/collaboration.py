@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -19,7 +19,7 @@ from app.core.deps import (
     institution_scope, require_approved_institution, require_permission, write_audit,
 )
 from app.models.entities import (
-    CalendarEvent, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
+    CalendarEvent, Case, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
     Notification,
 )
 from app.schemas import ChatMessageCreate, MeetingCreate, NotificationOut, Page
@@ -54,8 +54,13 @@ def list_documents(
         query = query.filter(Document.institution_id.in_(current.institution_ids))
     if current.is_client:
         query = query.filter(Document.visibility == "client_visible")
+        # Clients may only see documents linked to their own cases.
+        query = query.filter(Document.case_id.isnot(None)).filter(
+            Document.case.has(Case.client_id == current.client_id)
+        )
     if case_id:
-        query = query.filter(Document.case_id == case_id)
+        case = get_accessible_case(db, case_id, current)
+        query = query.filter(Document.case_id == case.id)
     total = query.count()
     items = query.order_by(Document.created_at.desc()).offset((page - 1) * size).limit(size).all()
     return Page(items=[
@@ -80,9 +85,10 @@ async def upload_document(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("documents.upload")),
 ):
+    require_approved_institution(db, current)
     if visibility not in {"internal", "client_visible"}:
         raise HTTPException(status_code=422, detail="Invalid visibility")
-    institution_id = current.institution_ids[0] if not current.is_superadmin else None
+    institution_id = current.institution_ids[0] if not current.institution_ids else None
     if not institution_id:
         raise HTTPException(status_code=400, detail="No institution context")
     if case_id:
@@ -156,12 +162,21 @@ def send_message(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("chat.use")),
 ):
-    if payload.case_id:
-        get_accessible_case(db, payload.case_id, current)
+    case = get_accessible_case(db, payload.case_id, current) if payload.case_id else None
     thread_id = payload.thread_id
-    if not thread_id:
+    if thread_id:
+        thread = _get_accessible_thread(db, thread_id, current)
+        thread_id = thread.id
+        if case and thread.case_id and thread.case_id != case.id:
+            raise HTTPException(status_code=403, detail="Thread/case mismatch")
+    else:
+        institution_id = case.institution_id if case else (current.institution_ids[0] if current.institution_ids else None)
+        if not institution_id:
+            raise HTTPException(status_code=400, detail="No institution context")
+        if not current.is_superadmin and institution_id not in current.institution_ids:
+            raise HTTPException(status_code=403, detail="Cross-institution access denied")
         thread = ChatThread(
-            institution_id=current.institution_ids[0],
+            institution_id=institution_id,
             case_id=payload.case_id,
             title="Conversation",
         )
@@ -207,16 +222,35 @@ def list_threads(
     return result
 
 
+def _get_accessible_thread(db: Session, thread_id: UUID, current: CurrentUser) -> ChatThread:
+    thread = db.query(ChatThread).filter(ChatThread.id == thread_id).first()
+    if not thread:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    if current.is_superadmin:
+        return thread
+    if current.is_staff:
+        if thread.institution_id not in current.institution_ids:
+            raise HTTPException(status_code=403, detail="Cross-institution access denied")
+        return thread
+    # Clients/visitors: must be participant or have case access.
+    if any(u.id == current.id for u in thread.participants):
+        return thread
+    if thread.case_id:
+        case = db.query(Case).filter(Case.id == thread.case_id).first()
+        if case and can_access_case(db, case, current):
+            return thread
+    raise HTTPException(status_code=403, detail="Thread access denied")
+
+
 @router.get("/chat/threads/{thread_id}/messages")
 def thread_messages(
     thread_id: UUID,
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(get_current_user),
 ):
-    query = db.query(ChatMessage).filter(ChatMessage.thread_id == thread_id)
-    if current.is_superadmin or current.is_staff:
-        pass
-    else:
+    thread = _get_accessible_thread(db, thread_id, current)
+    query = db.query(ChatMessage).filter(ChatMessage.thread_id == thread.id)
+    if not (current.is_superadmin or current.is_staff):
         query = query.filter(ChatMessage.visibility == "published")
     return query.order_by(ChatMessage.created_at.asc()).limit(500).all()
 
@@ -281,6 +315,45 @@ def list_calendar(
     if not current.is_superadmin:
         query = query.filter(CalendarEvent.institution_id.in_(current.institution_ids))
     return query.order_by(CalendarEvent.starts_at.asc()).limit(200).all()
+
+
+@router.get("/calendar/availability")
+def calendar_availability(
+    date_from: datetime,
+    date_to: datetime,
+    slot_minutes: int = Query(60, ge=15, le=480),
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    """Return busy slots and available booking windows (SRS 2.3D).
+    Availability is derived from institution calendar meetings; staff-specific
+    availability rules are not yet modeled (documented assumption)."""
+    if date_to <= date_from:
+        raise HTTPException(status_code=422, detail="date_to must be after date_from")
+    if (date_to - date_from).days > 31:
+        raise HTTPException(status_code=422, detail="Range too large (max 31 days)")
+    institution_id = current.institution_ids[0] if current.institution_ids else None
+    if not institution_id and not current.is_superadmin:
+        raise HTTPException(status_code=403, detail="No institution context")
+    meeting_q = db.query(Meeting).filter(Meeting.starts_at < date_to, Meeting.ends_at > date_from)
+    if not current.is_superadmin:
+        meeting_q = meeting_q.filter(Meeting.institution_id == institution_id)
+    meetings = meeting_q.order_by(Meeting.starts_at.asc()).all()
+    busy = [{"starts_at": m.starts_at, "ends_at": m.ends_at, "title": "Busy"} for m in meetings]
+    # Generate simple weekday slots 09:00-17:00 UTC in range; exclude conflicts.
+    available = []
+    cursor = date_from
+    # normalize to hour boundary
+    if cursor.minute or cursor.second or cursor.microsecond:
+        cursor = cursor.replace(minute=0, second=0, microsecond=0)
+    while cursor + timedelta(minutes=slot_minutes) <= date_to:
+        slot_end = cursor + timedelta(minutes=slot_minutes)
+        if cursor.weekday() < 5 and 9 <= cursor.hour < 17:
+            conflict = any(m.starts_at < slot_end and m.ends_at > cursor for m in meetings)
+            if not conflict:
+                available.append({"starts_at": cursor, "ends_at": slot_end})
+        cursor = slot_end
+    return {"busy": busy, "available": available[:200], "slot_minutes": slot_minutes}
 
 
 # --------------------------------------------------------------------------- #

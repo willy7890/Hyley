@@ -241,6 +241,7 @@ def list_clients(
     if not current.is_superadmin:
         query = query.filter(Client.institution_id.in_(current.institution_ids))
     if institution_id:
+        institution_scope(institution_id, current)
         query = query.filter(Client.institution_id == institution_id)
     total = query.count()
     items = query.offset((page - 1) * size).limit(size).all()
