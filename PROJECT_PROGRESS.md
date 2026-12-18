@@ -48,3 +48,22 @@
   - Multi-institution client selection + identity-model change (needs approval).
   - PIN attempt limits/recovery/reset and device session management endpoints.
   - Verification officer role separation and full approval-gate audit across all endpoints.
+
+## SRS Page 4 Status (2026-12-18)
+- Requirements extracted: 13 tracked requirement groups (A1-A5, B1-B3, C1-C5, D1-D3, E).
+- Implemented/fixed in this pass:
+  - Client view-level case hide/unhide endpoints + `CaseViewPreference` model (official records unaffected).
+  - Client linked-institution profiles endpoint.
+  - CRN link request/confirm endpoints (generic responses, OTP hash/expiry/attempt limits, audit/security events).
+  - Case-category restriction model + admin get/set endpoints + backend enforcement on case create/update/assign.
+  - Minimal account transfer workflow endpoints (request/confirm OTP/accept/reject) with password re-auth and atomic role swap.
+  - Additive migration for new tables.
+- Verification:
+  - Python syntax compile check: PASS.
+  - Pytest: NOT EXECUTED (backend deps/pytest not installed in project venvs).
+- Remaining gaps:
+  - Full SRS-exact joint-client OTP semantics for shared case CRN and multi-institution client identity model.
+  - Frontend/UI for link/hide/transfer/category configuration.
+  - Per-feature staff permission enforcement wiring.
+  - Bulk assignment category enforcement where endpoint exists.
+  - Automated tests for all SRS 4 scenarios.

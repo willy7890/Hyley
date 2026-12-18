@@ -86,3 +86,30 @@ Processed SRS Page 3 only: institution verification workflow, client registry/id
 - Case `case_number` remains globally unique in schema (stricter than institution-unique); code enforces institution-scoped reuse logic.
 - SMS/email delivery providers are not integrated; in-app notifications are recorded.
 - Multi-institution client selection remains blocked by existing one-client-profile auth model.
+
+## 2026-12-18 — SRS Page 4 Processing
+
+### Scope
+Processed SRS Page 4 only: multiple cases/institutions client linkage, case view hide/unhide, account transfer, and case-category/permission groundwork.
+
+### Code changes
+- `backend/app/models/entities.py`
+  - Added `CaseViewPreference`, `AccountTransferRequest`, `StaffCaseCategory`, `StaffFeaturePermission` models.
+- `backend/app/api/v1/cases.py`
+  - Filtered hidden case-view preferences from client case lists.
+  - Added client endpoints: `GET /clients/me/institutions`, `POST /clients/me/cases/{id}/hide`, `POST /clients/me/cases/{id}/unhide`, `POST /clients/me/link-crn/request`, `POST /clients/me/link-crn/confirm`.
+  - Added backend case-category enforcement helper and applied to case create/update/assign.
+- `backend/app/api/v1/admin.py`
+  - Added staff case-category get/set endpoints.
+  - Added minimal account transfer endpoints (request/confirm OTP/accept/reject) with password re-auth, OTP expiry/attempt checks, atomic role swap, audit and in-app notifications.
+- `backend/migrations/versions/d9e3f4a5b6c7_srs_page4_transfer_categories_case_view.py`
+  - Additive migration for new tables.
+
+### Tests executed
+- `python3 -m py_compile backend/app/models/entities.py backend/app/api/v1/cases.py backend/app/api/v1/admin.py backend/app/api/v1/auth.py backend/app/core/deps.py backend/migrations/versions/d9e3f4a5b6c7_srs_page4_transfer_categories_case_view.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Assumptions / risks
+- Link-CRN OTP is verified against the authenticated user's contact for safety/no-disclosure; SRS wording about "contact registered for that CRN" needs clarification for multi-party cases.
+- Account transfer is minimal backend workflow (no external SMS/email delivery, no UI).
+- Per-staff feature-permission table added but not yet enforced in permission dependency.

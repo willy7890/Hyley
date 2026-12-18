@@ -56,3 +56,16 @@
 - Persist client address/identification metadata in a secure model (currently not stored / partially accepted).
 - Add institution verification officer role/permissions distinct from superadmin.
 - Add DB-level RLS/immutability policies for PostgreSQL deployments.
+
+## SRS Page 4 — Multiple Cases/Institutions, Account Transfer, Roles/Permissions
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| No client case hide/remove-from-view (view-only) | A4 | Missing | Added `CaseViewPreference` model/table and hide/unhide endpoints; filtered hidden cases from client case lists | Implemented (API) | `models/entities.py`, `cases.py` |
+| No linked-institution profile listing for client | A3 | Missing | Added `GET /api/v1/clients/me/institutions` | Implemented (API) | `cases.py` |
+| No CRN linking workflow | A2 | Missing | Added link request/confirm endpoints with OTP hash/expiry/attempt limits, generic responses, audit/security events | Partially Implemented | `cases.py` |
+| Joint-client case access incomplete | A1/A5 | Partial | Existing CaseClient/joint access retained; case lists include joint+hidden filtering | Partially Implemented | `deps.py`, `cases.py` |
+| No account transfer workflow | B | Missing | Added `AccountTransferRequest` model/table and request/confirm-otp/accept/reject endpoints with password re-auth, OTP checks, atomic role swap | Partially Implemented | `models/entities.py`, `admin.py` |
+| No case-category restrictions on assignments | D2 | Missing | Added `StaffCaseCategory` model/table, admin get/set endpoints, backend enforcement on case create/update/assign | Partially Implemented | `models/entities.py`, `admin.py`, `cases.py` |
+| Feature-level per-staff permission config not modeled | D1 | Missing | Added `StaffFeaturePermission` model/table only | Partially Implemented | `models/entities.py` |
+| Page 4 tests | E | Missing | Not added/executed due to time/env dependency limits | BLOCKED | test env lacks deps |
