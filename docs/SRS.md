@@ -155,3 +155,33 @@ See `docs/OPEN_DECISIONS.md` (payment provider, grace-period permissions, meetin
 - External provider credentials/agreements unavailable in repo.
 - Existing repo is authoritative codebase; this SRS consolidates supplied requirements.
 - Some implementation gaps remain (see traceability/progress docs).
+
+## 13. Requirements Register (Additional / Clarified)
+Status labels: **CONFIRMED** (stakeholder-confirmed), **PROPOSED** (engineering recommendation), **PENDING** (stakeholder decision needed).
+
+| ID | Requirement | Status | Acceptance Test |
+|---|---|---|---|
+| NFR-SEC-010 | All protected APIs must enforce server-side RBAC and tenant scoping; no UI-only enforcement. | CONFIRMED/PROPOSED control | AT-AUTHZ-001, AT-TENANT-001 |
+| NFR-SEC-011 | Privileged admin access to case content requires documented exceptional access grant, purpose, time scope, and audit. | CONFIRMED | AT-AUTHZ-002 |
+| FR-DATA-001 | Client identity model must support one client across multiple institutions without duplicate identity records. | CONFIRMED need / PROPOSED design | AT-ID-001, AT-CASE-001 |
+| FR-DATA-002 | Case, invoice, payment, refund, disbursement, audit, and signature records must be immutable; corrections are linked reversal/adjustment records. | CONFIRMED | AT-FIN-INT-001 |
+| FR-PAY-010 | Payment gateway webhooks/callbacks must be signature-verified, idempotent, and reconciled. | PROPOSED (provider PENDING) | AT-PAY-003, AT-PAY-006 |
+| FR-SUB-010 | Grace-period permissions matrix (allowed/blocked operations during 10 days) must be stakeholder-approved and centrally enforced. | PENDING | AT-SUB-002 |
+| FR-MEET-010 | Meeting participant limits, recording policy/consent/retention/access must be stakeholder-approved before implementation. | PENDING | AT-MEET-002 |
+| FR-MEET-011 | Invitee permissions (invite others/change settings/remove client) must be explicitly approved and backend-enforced. | PENDING | AT-MEET-003 |
+| FR-PUB-010 | Public access model (shareable link/case lookup/guest identity verification) and security controls must be approved before enablement. | PENDING | AT-PUB-001 |
+| FR-OPS-001 | Backups must be encrypted and restore-tested; RTO/RPO targets documented and evidenced. | PROPOSED | AT-OPS-001 |
+| FR-REL-001 | Initial release artifacts must exclude Legal Official and Client web apps; admin web + mobile apps only. | CONFIRMED | AT-REL-001 |
+| FR-NOT-010 | SMS/email must not contain confidential case/financial details; use generic secure notifications. | CONFIRMED | AT-NOT-001 |
+
+## 14. Contradictions and Ambiguities (to resolve)
+- **Client identity vs CRN:** CRN is case/reference access context; client identity is a person account. Joint cases share case CRN but each participant has independent user identity/OTP (CONFIRMED). Data model must reflect this.
+- **Invoice vs case logging:** Unpaid invoice does not log case when invoicing enabled; verified payment logs case (CONFIRMED).
+- **Subscription grace period:** 10 days confirmed; permissions during grace not confirmed (PENDING).
+- **Public access vs confidentiality:** public access must be default-off, case-scoped, and exclude private/confidential data; mechanism pending.
+- **Admin visibility vs lawyer-client confidentiality:** admins do not get automatic privileged content access (CONFIRMED).
+- **Portal prototypes vs release scope:** repo contains client/legal web portals but initial release excludes them (CONFIRMED scope).
+
+## 15. Data Model Gaps (Summary)
+- Add/normalize: `ClientProfile`, `InstitutionClient`, consent/retention records, webhook event store, background jobs, holiday calendar, meeting recording metadata (only if approved), integration configs, notification templates/deliveries operational fields.
+- Enforce constraints: case number unique per institution, one current subscription per institution, idempotent payment provider reference/event IDs, immutable audit/financial rows.

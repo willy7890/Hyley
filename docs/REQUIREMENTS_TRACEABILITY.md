@@ -41,3 +41,20 @@
 
 ## Unresolved Requirements
 All items in `docs/OPEN_DECISIONS.md` are unresolved and must not be marked as confirmed: payment provider selection, grace-period permissions, meeting limits/recording, invitee permissions, public meeting access model, holiday calendar, NIN/retention/consent operational details, TanzLII/NALIS/video agreements.
+
+## Additional Register (from SRS Section 13)
+
+| Requirement ID | Requirement | SRS Section | ERD/DB Entities | Acceptance Test | Status |
+|---|---|---|---|---|---|
+| NFR-SEC-010 | Server-side RBAC + tenant scoping on all protected APIs | SRS 13/6 | Role,Permission,RolePermission,InstitutionMembership,all tenant tables | AT-AUTHZ-001,AT-TENANT-001 | Partially implemented |
+| NFR-SEC-011 | Exceptional admin case-content access requires grant/purpose/time/audit | SRS 13/6 | ExceptionalCaseAccessGrant,AuditLog,Case | AT-AUTHZ-002 | Partially implemented |
+| FR-DATA-001 | One client identity across multiple institutions | SRS 13/4.2 | User,ClientProfile,InstitutionClient,CaseParticipant | AT-ID-001,AT-CASE-001 | Gap (model mismatch) |
+| FR-DATA-002 | Immutable financial/audit/signature records | SRS 13/6 | FinancialTransaction,AuditLog,Payment,Refund,SignatureEvent | AT-FIN-INT-001 | Partial (convention) |
+| FR-PAY-010 | Verified/idempotent/reconciled payment webhooks | SRS 13/8 | Payment,WebhookEvent,FinancialTransaction | AT-PAY-003,AT-PAY-006 | Proposed/blocked |
+| FR-SUB-010 | Grace-period permissions matrix | SRS 13/11 | Subscription,Institution | AT-SUB-002 | Pending |
+| FR-MEET-010 | Meeting limits/recording policy | SRS 13/11 | Meeting,MeetingParticipant,MeetingRecording* | AT-MEET-002 | Pending |
+| FR-MEET-011 | Invitee permissions rule | SRS 13/11 | Meeting,MeetingParticipant,CaseAccessInvitation | AT-MEET-003 | Pending |
+| FR-PUB-010 | Public access model/guest identity/security | SRS 13/11 | CasePublicAccess,MeetingAccessPolicy,AuditLog | AT-PUB-001 | Pending |
+| FR-OPS-001 | Encrypted backups + restore-tested RTO/RPO | SRS 13/7 | Backup/ops (external) | AT-OPS-001 | Proposed |
+| FR-REL-001 | Initial release excludes Legal Official/Client web apps | SRS 13/9 | Release packaging | AT-REL-001 | Pending enforcement |
+| FR-NOT-010 | No confidential details in SMS/email | SRS 13/4.6 | Notification,NotificationTemplate,NotificationDelivery | AT-NOT-001 | Partially implemented |
