@@ -88,3 +88,9 @@
 - Implemented (backend, partial): invoice expiry guard, void/reissue endpoints with audit/permission checks, payment guards for expired/voided/paid invoices, case archive endpoint.
 - Not implemented: Send Update workflow (5.4), full calendar/timetable/proposal workflow (5.5), eOffice folder archiving mechanics (5.6), legally-compliant e-signature flow (5.7).
 - Verification: Python syntax compile PASS for touched files; pytest NOT EXECUTED (deps unavailable).
+
+## SRS Continuation (5.7 Advanced E-Signatures) Status (2026-12-18)
+- Implemented foundation (partial): signature request/signer/field/event models + migration; status machine; subscription gate (Compact/Ultimate/Enterprise, not Free); send captures original SHA-256 checksum; OTP request/verify; sign/decline/void endpoints; append-only event records.
+- Not implemented: field placement UI/API workflow, external secure link, signed PDF+certificate generation, reminders/scheduler, in-person signing, real SMS/email delivery, checksum verification endpoint.
+- Verification: Python syntax compile PASS; pytest NOT EXECUTED (deps unavailable).
+- Dependency: SRS 3.18 branding/seal details not provided.

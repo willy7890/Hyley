@@ -23,8 +23,8 @@ PLAN_DEFS = [
 ]
 
 PLAN_FEATURES = {
-    "FREE": {"cases": True, "clients": True, "chat": True, "law_search": False, "eoffice": False},
-    "COMPACT": {"cases": True, "clients": True, "chat": True, "law_search": True, "eoffice": True},
+    "FREE": {"cases": True, "clients": True, "chat": True, "law_search": False, "eoffice": False, "signatures": False},
+    "COMPACT": {"cases": True, "clients": True, "chat": True, "law_search": True, "eoffice": True, "signatures": True},
     "ULTIMATE": {"cases": True, "clients": True, "chat": True, "law_search": True, "eoffice": True, "signatures": True},
     "ENTERPRISE": {"cases": True, "clients": True, "chat": True, "law_search": True, "eoffice": True, "signatures": True, "custom_limits": True},
 }

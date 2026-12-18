@@ -161,3 +161,19 @@ Processed SRS Page 5 only: staff management/deactivation/reassignment basics, su
 - 5.5 full calendar views, weekly timetable, cross-entity institution-wide reservation model, proposal/confirmation workflow.
 - 5.6 eOffice folder structure/storage moves and automatic closure notifications in all paths.
 - 5.7 legally-compliant cryptographic e-signature (no fake implementation added).
+
+## 2026-12-18 — SRS Continuation (Advanced Electronic Signatures 5.7)
+
+### Code changes
+- `backend/app/models/entities.py` — extended `SignatureRequest`; added `SignatureSigner`, `SignatureField`, `SignatureEvent` models.
+- `backend/app/api/v1/signatures.py` — rewrote with status machine, subscription gating, send/checksum capture, OTP request/verify, sequential-order check, sign/decline/void, events listing.
+- `backend/app/api/v1/finance.py` — added `enforce_feature()` (signatures blocked on Free; allowed on Compact/Ultimate/Enterprise by feature/plan fallback).
+- `backend/app/core/seed.py` — corrected plan features so COMPACT includes signatures.
+- `backend/migrations/versions/e1f2a3b4c5d6_srs57_signature_foundation.py` — additive migration for signature tables/columns.
+
+### Tests executed
+- `python3 -m py_compile backend/app/api/v1/signatures.py backend/app/models/entities.py backend/app/core/seed.py backend/app/api/v1/finance.py backend/migrations/versions/e1f2a3b4c5d6_srs57_signature_foundation.py` ✅ PASS
+- `pytest` ❌ NOT EXECUTED (project deps/pytest unavailable in venvs).
+
+### Limitations
+- No PDF field placement/rendering UI, no signed PDF/certificate generation, no real SMS/email provider, no external secure signing link endpoints, no reminder scheduler, no in-person signing workflow, no checksum verification endpoint. No legal-compliance claim.

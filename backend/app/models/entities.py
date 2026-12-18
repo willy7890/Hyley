@@ -503,13 +503,92 @@ class SignatureRequest(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
-    signer_email = Column(String(255), nullable=False)
-    status = Column(String(20), nullable=False, default="Pending")
+    case_id = Column(UUID(as_uuid=True), ForeignKey("cases.id"), nullable=True, index=True)
+    requested_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
+    signer_email = Column(String(255), nullable=False)  # legacy primary signer contact
+    status = Column(String(20), nullable=False, default="Draft")  # Draft|Sent|In Progress|Completed|Declined|Voided|Expired
+    signing_mode = Column(String(20), nullable=False, default="parallel")  # parallel|sequential
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    records_folder = Column(String(255), nullable=True)
+    original_checksum = Column(String(64), nullable=True)
+    signed_document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id"), nullable=True)
+    signed_checksum = Column(String(64), nullable=True)
+    certificate_document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id"), nullable=True)
+    certificate_checksum = Column(String(64), nullable=True)
+    void_reason = Column(String, nullable=True)
     signature_data = Column(String, nullable=True)
     signed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    document = relationship("Document", back_populates="signature_requests")
+    document = relationship("Document", foreign_keys=[document_id], back_populates="signature_requests")
+    signers = relationship("SignatureSigner", back_populates="request", cascade="all, delete-orphan")
+    events = relationship("SignatureEvent", back_populates="request", cascade="all, delete-orphan")
+
+
+class SignatureSigner(Base):
+    __tablename__ = "signature_signers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    request_id = Column(UUID(as_uuid=True), ForeignKey("signature_requests.id", ondelete="CASCADE"), nullable=False, index=True)
+    signer_type = Column(String(20), nullable=False)  # staff|client|external
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
+    full_name = Column(String(255), nullable=True)
+    email = Column(String(255), nullable=True)
+    phone = Column(String(50), nullable=True)
+    order_index = Column(Integer, nullable=False, default=1)
+    status = Column(String(20), nullable=False, default="Pending")  # Pending|Notified|Viewed|Signed|Declined
+    otp_hash = Column(String(255), nullable=True)
+    otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    otp_attempts = Column(Integer, default=0, nullable=False)
+    otp_verified_at = Column(DateTime(timezone=True), nullable=True)
+    viewed_at = Column(DateTime(timezone=True), nullable=True)
+    signed_at = Column(DateTime(timezone=True), nullable=True)
+    declined_at = Column(DateTime(timezone=True), nullable=True)
+    decline_reason = Column(String, nullable=True)
+    signature_method = Column(String(20), nullable=True)  # draw|type|saved|in_person
+    signature_data = Column(String, nullable=True)
+    access_token_hash = Column(String(64), nullable=True, index=True)
+    access_token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    request = relationship("SignatureRequest", back_populates="signers")
+
+
+class SignatureField(Base):
+    __tablename__ = "signature_fields"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    request_id = Column(UUID(as_uuid=True), ForeignKey("signature_requests.id", ondelete="CASCADE"), nullable=False, index=True)
+    signer_id = Column(UUID(as_uuid=True), ForeignKey("signature_signers.id", ondelete="CASCADE"), nullable=False, index=True)
+    field_type = Column(String(20), nullable=False)  # signature|initials|date|text
+    page_number = Column(Integer, nullable=False, default=1)
+    x = Column(Numeric(10, 4), nullable=False, default=0)
+    y = Column(Numeric(10, 4), nullable=False, default=0)
+    width = Column(Numeric(10, 4), nullable=False, default=0)
+    height = Column(Numeric(10, 4), nullable=False, default=0)
+    required = Column(Boolean, default=True, nullable=False)
+    value = Column(String, nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SignatureEvent(Base):
+    """Append-only signature event record (SRS 5.7)."""
+    __tablename__ = "signature_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    request_id = Column(UUID(as_uuid=True), ForeignKey("signature_requests.id", ondelete="CASCADE"), nullable=False, index=True)
+    signer_id = Column(UUID(as_uuid=True), ForeignKey("signature_signers.id"), nullable=True, index=True)
+    actor_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
+    institution_id = Column(UUID(as_uuid=True), nullable=True, index=True)
+    event_type = Column(String(60), nullable=False)
+    outcome = Column(String(30), nullable=False, default="success")
+    ip_address = Column(String(45), nullable=True)
+    device_info = Column(String(500), nullable=True)
+    document_checksum = Column(String(64), nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    request = relationship("SignatureRequest", back_populates="events")
 
 
 # --------------------------------------------------------------------------- #
