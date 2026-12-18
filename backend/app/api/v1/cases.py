@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -14,7 +16,7 @@ from app.core.deps import (
     institution_scope, require_approved_institution, require_permission, write_audit,
 )
 from app.core.security import get_password_hash
-from app.models.entities import Case, CaseAssignment, CaseLog, Client, Staff, User
+from app.models.entities import Case, CaseAssignment, CaseClient, CaseLog, Client, Institution, Notification, Staff, User
 from app.schemas import (
     AssignmentCreate,
     CaseCreate,
@@ -25,6 +27,7 @@ from app.schemas import (
     CaseUpdate,
     ClientCreate,
     ClientOut,
+    ClientUpdate,
     Page,
 )
 
@@ -50,7 +53,8 @@ def list_cases(
     if not current.is_superadmin:
         query = query.filter(Case.institution_id.in_(current.institution_ids))
     if current.is_client:
-        query = query.filter(Case.client_id == current.client_id)
+        joint_case_ids = db.query(CaseClient.case_id).filter(CaseClient.client_id == current.client_id)
+        query = query.filter((Case.client_id == current.client_id) | (Case.id.in_(joint_case_ids)))
     elif current.role_codes == ["VISITOR"]:
         query = query.filter(Case.followers.any(User.id == current.id))
     if status_filter:
@@ -234,18 +238,44 @@ def list_clients(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     institution_id: UUID | None = None,
+    search: str | None = None,
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("clients.view")),
 ):
-    query = db.query(Client)
+    query = db.query(Client).join(User, User.id == Client.user_id)
     if not current.is_superadmin:
         query = query.filter(Client.institution_id.in_(current.institution_ids))
     if institution_id:
         institution_scope(institution_id, current)
         query = query.filter(Client.institution_id == institution_id)
+    if search:
+        like = f"%{search}%"
+        query = query.filter((User.full_name.ilike(like)) | (User.email.ilike(like)) | (User.phone.ilike(like)))
     total = query.count()
-    items = query.offset((page - 1) * size).limit(size).all()
+    items = query.order_by(Client.created_at.desc()).offset((page - 1) * size).limit(size).all()
     return Page(items=items, total=total, page=page, size=size)
+
+
+def _normalize_issue_type(value: str) -> str:
+    v = (value or "NON_LITIGATION").upper()
+    return "litigation" if v == "LITIGATION" else "non_litigation"
+
+
+def _find_matching_user(db: Session, email: str | None, phone: str | None):
+    """Match by verified identifiers only; never auto-merge by name."""
+    matches = []
+    if email:
+        u = db.query(User).filter(User.email == email).first()
+        if u:
+            matches.append(u)
+    if phone:
+        u = db.query(User).filter(User.phone == phone).first()
+        if u and u not in matches:
+            matches.append(u)
+    if len(matches) > 1:
+        # Ambiguous identity match - require authorized review.
+        raise HTTPException(status_code=409, detail="Ambiguous client identity match. Manual review required.")
+    return matches[0] if matches else None
 
 
 @clients_router.post("", response_model=ClientOut, status_code=201)
@@ -257,21 +287,103 @@ def create_client(
 ):
     institution_scope(payload.institution_id, current)
     require_approved_institution(db, current)
-    if db.query(User).filter(User.email == payload.email).first():
-        raise HTTPException(status_code=409, detail="Email already registered")
-    user = User(
-        email=payload.email,
-        phone=payload.phone,
-        full_name=payload.full_name,
-        password_hash=get_password_hash(payload.password or "ChangeMe123!"),
-        crn=f"CLI-{payload.institution_id.hex[:8].upper()}-{db.query(Client).count() + 1:05d}",
-    )
-    db.add(user)
-    db.flush()
-    client = Client(user_id=user.id, institution_id=payload.institution_id)
-    db.add(client)
-    write_audit(db, current, "CLIENT_CREATED", request, "client", client.id)
-    db.commit()
+    if not payload.email and not payload.phone:
+        raise HTTPException(status_code=422, detail="Email or phone number is required")
+
+    existing_user = _find_matching_user(db, payload.email, payload.phone)
+    if existing_user:
+        # Prevent conflicting identifier reuse.
+        if payload.email and existing_user.email and existing_user.email != payload.email:
+            raise HTTPException(status_code=409, detail="Identity conflict. Manual review required.")
+        if payload.phone and existing_user.phone and existing_user.phone != payload.phone:
+            raise HTTPException(status_code=409, detail="Identity conflict. Manual review required.")
+        user = existing_user
+        # If contact details were missing, fill them (non-destructive).
+        if payload.email and not user.email:
+            user.email = payload.email
+        if payload.phone and not user.phone:
+            user.phone = payload.phone
+    else:
+        # Create a client identity (no self-registration). Email may be unavailable.
+        generated_email = payload.email or f"client-{uuid4().hex[:12]}@noemail.local"
+        user = User(
+            email=generated_email,
+            phone=payload.phone,
+            full_name=payload.full_name,
+            password_hash=get_password_hash(payload.password or secrets.token_urlsafe(12)),
+            crn=f"CLI-{payload.institution_id.hex[:8].upper()}-{uuid4().hex[:6].upper()}",
+        )
+        db.add(user)
+        db.flush()
+
+    # Existing institution relationship?
+    client = db.query(Client).filter(
+        Client.user_id == user.id, Client.institution_id == payload.institution_id
+    ).first()
+    if not client:
+        client = Client(user_id=user.id, institution_id=payload.institution_id)
+        db.add(client)
+        db.flush()
+
+    # Case creation / CRN rules (SRS 3.2.4)
+    issue_type = _normalize_issue_type(payload.issue_type)
+    court_case_number = (payload.court_case_number or "").strip() or None
+    case_title = payload.case_title or (f"{issue_type.replace('_', ' ').title()} matter for {payload.full_name}")
+    case_description = payload.issue_description
+
+    case = None
+    if court_case_number:
+        case = db.query(Case).filter(
+            Case.institution_id == payload.institution_id,
+            Case.case_number == court_case_number,
+        ).first()
+        if case:
+            # Do not create duplicate case; add as joint client.
+            existing_link = db.query(CaseClient).filter(CaseClient.case_id == case.id, CaseClient.client_id == client.id).first()
+            if not existing_link and case.client_id != client.id:
+                db.add(CaseClient(case_id=case.id, client_id=client.id, role="joint"))
+        else:
+            case = Case(
+                institution_id=payload.institution_id,
+                case_number=court_case_number,
+                title=case_title,
+                description=case_description,
+                category=issue_type,
+                client_id=client.id,
+                opened_at=datetime.now(timezone.utc),
+            )
+            db.add(case)
+            db.flush()
+            db.add(CaseClient(case_id=case.id, client_id=client.id, role="primary"))
+    else:
+        # Generate unique CRN (institution-scoped uniqueness by code pattern; global unique column also enforced).
+        generated = _generate_case_number(db, payload.institution_id)
+        case = Case(
+            institution_id=payload.institution_id,
+            case_number=generated,
+            title=case_title,
+            description=case_description,
+            category=issue_type,
+            client_id=client.id,
+            opened_at=datetime.now(timezone.utc),
+        )
+        db.add(case)
+        db.flush()
+        db.add(CaseClient(case_id=case.id, client_id=client.id, role="primary"))
+
+    # Registration notification (no confidential case details) - SRS 3.2.5
+    inst = db.query(Institution).filter(Institution.id == payload.institution_id).first()
+    inst_name = inst.name if inst else "your institution"
+    msg_body = f"You were registered by {inst_name}. Reference: {case.case_number if case else 'N/A'}. Download the client app to access your account."
+    db.add(Notification(user_id=user.id, institution_id=payload.institution_id, title="Registration confirmation", body=msg_body, type="in_app"))
+
+    write_audit(db, current, "CLIENT_REGISTERED", request, "client", client.id,
+                details={"institution_id": str(payload.institution_id), "case_number": case.case_number if case else None, "issue_type": issue_type})
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Registration conflict. Please retry.")
     db.refresh(client)
     return client
 
@@ -280,4 +392,73 @@ def create_client(
 def my_cases(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
     if not current.is_client:
         raise HTTPException(status_code=403, detail="Client access required")
-    return db.query(Case).filter(Case.client_id == current.client_id).all()
+    joint_case_ids = db.query(CaseClient.case_id).filter(CaseClient.client_id == current.client_id)
+    return db.query(Case).filter(
+        (Case.client_id == current.client_id) | (Case.id.in_(joint_case_ids))
+    ).all()
+
+
+def _mask_sensitive(field: str, value: str | None) -> str | None:
+    if value is None:
+        return None
+    if field in {"email", "phone"} and len(value) > 4:
+        return f"{'*' * (len(value) - 4)}{value[-4:]}"
+    return value
+
+
+@clients_router.patch("/{client_id}", response_model=ClientOut)
+def update_client(
+    client_id: UUID,
+    payload: ClientUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("clients.manage")),
+):
+    """Registry correction (SRS 3.3) with before/after audit and notification."""
+    client = db.query(Client).filter(Client.id == client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+    institution_scope(client.institution_id, current)
+    require_approved_institution(db, current)
+
+    user = db.query(User).filter(User.id == client.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Client user not found")
+
+    changes = {}
+    for field in ["full_name", "email", "phone"]:
+        new_val = getattr(payload, field)
+        if new_val is None:
+            continue
+        old_val = getattr(user, field)
+        if new_val == old_val:
+            continue
+        if field == "email" and db.query(User).filter(User.email == new_val, User.id != user.id).first():
+            raise HTTPException(status_code=409, detail="Email already registered")
+        if field == "phone" and db.query(User).filter(User.phone == new_val, User.id != user.id).first():
+            raise HTTPException(status_code=409, detail="Phone number already registered")
+        changes[field] = {"before": _mask_sensitive(field, old_val), "after": _mask_sensitive(field, new_val)}
+        setattr(user, field, new_val)
+
+    # address is stored on case/client context? no field on model; record as audit-only note if needed.
+    if payload.address is not None:
+        # No dedicated address column on User/Client model; store in audit metadata for now.
+        changes["address"] = {"before": None, "after": "[updated]"}
+
+    if not changes:
+        return client
+
+    write_audit(
+        db, current, "CLIENT_INFORMATION_CORRECTED", request, "client", client.id,
+        details={"changes": changes, "institution_id": str(client.institution_id)},
+    )
+    db.add(Notification(
+        user_id=user.id,
+        institution_id=client.institution_id,
+        title="Your registered information was updated",
+        body="Your registered information was updated by your institution. If this was unexpected, please contact the institution.",
+        type="in_app",
+    ))
+    db.commit()
+    db.refresh(client)
+    return client

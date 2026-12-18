@@ -42,17 +42,29 @@ def dashboard(db: Session = Depends(get_db), current: CurrentUser = Depends(get_
         .group_by(Institution.status).all()
     )
     users = db.query(func.count(User.id)).scalar() or 0
-    cases = db.query(func.count(Case.id)).scalar() or 0
-    documents = db.query(func.count(Document.id)).scalar() or 0
-    storage = db.query(func.coalesce(func.sum(Document.size_bytes), 0)).scalar() or 0
-    alerts = db.query(func.count(SecurityEvent.id)).filter(
-        SecurityEvent.severity.in_(["HIGH", "CRITICAL"])
-    ).scalar() or 0
+    case_query = db.query(Case)
+    doc_query = db.query(Document)
+    if not current.is_superadmin:
+        case_query = case_query.filter(Case.institution_id.in_(current.institution_ids))
+        doc_query = doc_query.filter(Document.institution_id.in_(current.institution_ids))
+    cases = case_query.count()
+    litigation = case_query.filter(Case.category == "litigation").count()
+    non_litigation = case_query.filter(Case.category == "non_litigation").count()
+    documents = doc_query.count()
+    storage_query = db.query(func.coalesce(func.sum(Document.size_bytes), 0))
+    alerts_query = db.query(func.count(SecurityEvent.id)).filter(SecurityEvent.severity.in_(["HIGH", "CRITICAL"]))
+    if not current.is_superadmin:
+        storage_query = storage_query.filter(Document.institution_id.in_(current.institution_ids))
+        alerts_query = alerts_query.filter(SecurityEvent.institution_id.in_(current.institution_ids))
+    storage = storage_query.scalar() or 0
+    alerts = alerts_query.scalar() or 0
     return {
         "total_institutions": institutions,
         "status_breakdown": breakdown,
         "total_users": users,
         "total_cases": cases,
+        "litigation_cases": litigation,
+        "non_litigation_cases": non_litigation,
         "total_documents": documents,
         "storage_bytes": int(storage),
         "security_alerts": alerts,

@@ -15,7 +15,10 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, institution_scope, require_permission, write_audit
 from app.core.security import get_password_hash
-from app.models.entities import Institution, InstitutionDocument, Role, Staff, User, SubscriptionPlan, InstitutionSubscription
+from app.models.entities import (
+    DocumentSubmissionVersion, Institution, InstitutionDocument, Notification, Role, SecurityEvent, Staff, User,
+    SubscriptionPlan, InstitutionSubscription,
+)
 from app.schemas import (
     InstitutionCreate,
     InstitutionDocOut,
@@ -64,7 +67,8 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
     nin_masked = _mask_nin(payload.applicant_nin) if payload.applicant_nin else None
     institution = Institution(
         name=payload.name, crn=payload.crn, email=payload.email,
-        phone=payload.phone, address=payload.address, status="Draft",
+        phone=payload.phone, address=payload.address,
+        status="Pending Verification",  # SRS 3.1.1
         applicant_full_name=payload.applicant_full_name,
         applicant_phone=payload.applicant_phone,
         applicant_email=payload.applicant_email,
@@ -77,7 +81,8 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
     db.add(institution)
     db.flush()
 
-    # Bootstrapping administrator for the institution (restricted until approved).
+    # Bootstrapping registrant account (Institution Administrator role assigned only after approval - SRS 3.1.4).
+    # Account is created but staff membership is inactive until approval.
     role = db.query(Role).filter(Role.code == "INSTITUTION_ADMIN").first()
     if role:
         admin_email = payload.applicant_email or payload.email or f"admin-{payload.crn.lower()}@court.local"
@@ -93,7 +98,22 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
         )
         db.add(admin_user)
         db.flush()
-        db.add(Staff(user_id=admin_user.id, institution_id=institution.id, role_id=role.id))
+        db.add(Staff(user_id=admin_user.id, institution_id=institution.id, role_id=role.id, is_active=False))
+
+    # Notify system admins / verification officers (SRS 3.1.1/3.1.5).
+    for sa in db.query(User).filter(User.is_superadmin == True).all():  # noqa: E712
+        db.add(Notification(
+            user_id=sa.id,
+            title="New institution registration submitted",
+            body=f"Institution '{institution.name}' submitted registration and is pending verification.",
+            type="in_app",
+        ))
+    db.add(SecurityEvent(
+        event_type="INSTITUTION_REGISTRATION_SUBMITTED",
+        severity="LOW",
+        details={"institution_crn": institution.crn, "status": institution.status},
+        ip_address=request.client.host if request and request.client else None,
+    ))
     db.commit()
     db.refresh(institution)
     return institution
@@ -167,6 +187,41 @@ def list_verification_documents(
     ).order_by(InstitutionDocument.created_at.desc()).all()
 
 
+@router.get("/{institution_id}/documents/{document_id}/versions")
+def list_verification_document_versions(
+    institution_id: UUID,
+    document_id: UUID,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("institutions.view")),
+):
+    institution_scope(institution_id, current)
+    doc = db.query(InstitutionDocument).filter(
+        InstitutionDocument.id == document_id,
+        InstitutionDocument.institution_id == institution_id,
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    versions = db.query(DocumentSubmissionVersion).filter(
+        DocumentSubmissionVersion.document_id == doc.id
+    ).order_by(DocumentSubmissionVersion.version_number.desc()).all()
+    return [
+        {
+            "id": v.id,
+            "document_id": v.document_id,
+            "version_number": v.version_number,
+            "file_name": v.file_name,
+            "mime_type": v.mime_type,
+            "size_bytes": v.size_bytes,
+            "submitted_at": v.submitted_at,
+            "status": v.status,
+            "reviewer_id": v.reviewer_id,
+            "reviewed_at": v.reviewed_at,
+            "review_reason": v.review_reason,
+        }
+        for v in versions
+    ]
+
+
 @router.post("/{institution_id}/documents/upload", response_model=InstitutionDocOut, status_code=201)
 async def upload_verification_document(
     institution_id: UUID,
@@ -176,7 +231,7 @@ async def upload_verification_document(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("institutions.manage")),
 ):
-    """Secure verification document upload (SRS 3.1)."""
+    """Secure verification document upload/resubmission (SRS 3.1)."""
     institution_scope(institution_id, current)
     if document_type not in REQUIRED_VERIFICATION_DOCS:
         raise HTTPException(status_code=422, detail="Invalid verification document type")
@@ -192,21 +247,64 @@ async def upload_verification_document(
     path = STORAGE_DIR / safe_name
     path.write_bytes(content)
 
-    doc = InstitutionDocument(
-        institution_id=institution_id,
-        document_type=document_type,
-        storage_key=safe_name,
-        file_name=(file.filename or safe_name)[:255],
-        mime_type=file.content_type,
-        size_bytes=len(content),
-        status="Pending",
-    )
-    db.add(doc)
+    doc = db.query(InstitutionDocument).filter(
+        InstitutionDocument.institution_id == institution_id,
+        InstitutionDocument.document_type == document_type,
+    ).order_by(InstitutionDocument.created_at.desc()).first()
+
+    if doc:
+        # Preserve previous submission as history (SRS 3.1.2) - do not overwrite.
+        prior_versions = db.query(DocumentSubmissionVersion).filter(DocumentSubmissionVersion.document_id == doc.id).count()
+        db.add(DocumentSubmissionVersion(
+            document_id=doc.id,
+            version_number=prior_versions + 1,
+            storage_key=doc.storage_key,
+            file_name=doc.file_name,
+            mime_type=doc.mime_type,
+            size_bytes=doc.size_bytes,
+            submitted_by=current.id,
+            status=doc.status,
+            reviewer_id=doc.verified_by,
+            reviewed_at=doc.verified_at,
+            review_reason=doc.rejection_reason,
+        ))
+        doc.storage_key = safe_name
+        doc.file_name = (file.filename or safe_name)[:255]
+        doc.mime_type = file.content_type
+        doc.size_bytes = len(content)
+        doc.status = "Pending"
+        doc.rejection_reason = None
+        doc.verified_by = None
+        doc.verified_at = None
+    else:
+        doc = InstitutionDocument(
+            institution_id=institution_id,
+            document_type=document_type,
+            storage_key=safe_name,
+            file_name=(file.filename or safe_name)[:255],
+            mime_type=file.content_type,
+            size_bytes=len(content),
+            status="Pending",
+        )
+        db.add(doc)
+        db.flush()
+        db.add(DocumentSubmissionVersion(
+            document_id=doc.id,
+            version_number=1,
+            storage_key=safe_name,
+            file_name=doc.file_name,
+            mime_type=file.content_type,
+            size_bytes=len(content),
+            submitted_by=current.id,
+            status="Submitted",
+        ))
+
     institution = db.query(Institution).filter(Institution.id == institution_id).first()
-    if institution and institution.status == "Draft":
-        institution.status = "Draft"  # remains draft until explicit submission
-    write_audit(db, current, "VERIFICATION_DOCUMENT_UPLOADED", request, "institution_document", None,
-                details={"document_type": document_type, "size_bytes": len(content)})
+    if institution and institution.status in {"Draft"}:
+        institution.status = "Pending Verification"
+    version_count = db.query(DocumentSubmissionVersion).filter(DocumentSubmissionVersion.document_id == doc.id).count()
+    write_audit(db, current, "VERIFICATION_DOCUMENT_UPLOADED", request, "institution_document", doc.id,
+                details={"document_type": document_type, "size_bytes": len(content), "version_count": version_count})
     db.commit()
     db.refresh(doc)
     return doc
@@ -303,17 +401,35 @@ def review_institution(
         present = {d.document_type for d in docs}
         if not REQUIRED_VERIFICATION_DOCS.issubset(present):
             raise HTTPException(status_code=422, detail="Cannot approve: all 3 verification documents are required")
-        if not all(d.status == "Approved" for d in docs if d.document_type in REQUIRED_VERIFICATION_DOCS):
+        if not all(d.status in {"Approved", "VERIFIED"} for d in docs if d.document_type in REQUIRED_VERIFICATION_DOCS):
             raise HTTPException(status_code=422, detail="Cannot approve: all required documents must be approved")
+        if not institution.institution_code:
+            institution.institution_code = f"INST-{datetime.now(timezone.utc).year}-{uuid.uuid4().hex[:8].upper()}"
         institution.status = "Approved"
+        institution.approved_at = datetime.now(timezone.utc)
+        institution.approved_by = current.id
+        # Activate registrant/institution admin staff only after approval (SRS 3.1.4).
+        for staff in db.query(Staff).filter(Staff.institution_id == institution.id).all():
+            staff.is_active = True
+        # Notify institution users.
+        staff_users = db.query(User).join(Staff, Staff.user_id == User.id).filter(Staff.institution_id == institution.id).all()
+        for u in staff_users:
+            db.add(Notification(user_id=u.id, institution_id=institution.id, title="Institution approved",
+                                body="Your institution registration has been approved. You may now access the institutional workspace.", type="in_app"))
     elif action == "reject":
         if not reason:
             raise HTTPException(status_code=422, detail="Rejection reason required")
         institution.status = "Rejected"
+        for u in db.query(User).join(Staff, Staff.user_id == User.id).filter(Staff.institution_id == institution.id).all():
+            db.add(Notification(user_id=u.id, institution_id=institution.id, title="Institution registration rejected",
+                                body="Your institution registration was reviewed. Please contact support for details.", type="in_app"))
     else:
         if not reason:
             raise HTTPException(status_code=422, detail="Reason required")
         institution.status = "Additional Information Required"
+        for u in db.query(User).join(Staff, Staff.user_id == User.id).filter(Staff.institution_id == institution.id).all():
+            db.add(Notification(user_id=u.id, institution_id=institution.id, title="Additional information required",
+                                body="Your institution registration requires additional information. Please review and resubmit.", type="in_app"))
     write_audit(db, current, f"INSTITUTION_REVIEW_{action.upper()}", request, "institution", institution_id,
                 details={"reason": reason, "status": institution.status})
     db.commit()
@@ -333,17 +449,17 @@ def verify_document(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     if payload.action == "approve":
-        doc.status = "Approved"
+        doc.status = "VERIFIED"
         doc.rejection_reason = None
     elif payload.action == "reject":
         if not payload.reason:
             raise HTTPException(status_code=422, detail="Rejection reason required")
-        doc.status = "Rejected"
+        doc.status = "REJECTED"
         doc.rejection_reason = payload.reason
     else:
         if not payload.reason:
             raise HTTPException(status_code=422, detail="Reason required")
-        doc.status = "More Information Required"
+        doc.status = "MORE_INFORMATION_REQUIRED"
         doc.rejection_reason = payload.reason
     doc.verified_by = current.id
     doc.verified_at = datetime.now(timezone.utc)
@@ -355,13 +471,16 @@ def verify_document(
         ).all()
         present = {d.document_type for d in docs}
         required_docs = [d for d in docs if d.document_type in REQUIRED_VERIFICATION_DOCS]
-        if REQUIRED_VERIFICATION_DOCS.issubset(present) and required_docs and all(d.status == "Approved" for d in required_docs):
+        approved_statuses = {"Approved", "VERIFIED"}
+        rejected_statuses = {"Rejected", "REJECTED"}
+        more_info_statuses = {"More Information Required", "MORE_INFORMATION_REQUIRED"}
+        if REQUIRED_VERIFICATION_DOCS.issubset(present) and required_docs and all(d.status in approved_statuses for d in required_docs):
             # Final approval is an explicit admin action; keep under review/submitted until reviewed.
-            if institution.status in {"Under Review", "Submitted", "Pending Verification"}:
+            if institution.status in {"Under Review", "Submitted", "Pending Verification", "PENDING_VERIFICATION"}:
                 institution.status = "Under Review"
-        elif any(d.status == "Rejected" for d in required_docs):
+        elif any(d.status in rejected_statuses for d in required_docs):
             institution.status = "Rejected"
-        elif any(d.status == "More Information Required" for d in required_docs):
+        elif any(d.status in more_info_statuses for d in required_docs):
             institution.status = "Additional Information Required"
 
     write_audit(

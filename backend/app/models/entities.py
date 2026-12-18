@@ -133,6 +133,7 @@ class Institution(Base):
     __tablename__ = "institutions"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    institution_code = Column(String(50), unique=True, nullable=True, index=True)  # generated on approval (SRS 3.1.4)
     name = Column(String(255), nullable=False, index=True)
     crn = Column(String(50), unique=True, nullable=False, index=True)
     status = Column(String(30), nullable=False, default="Draft", index=True)
@@ -151,6 +152,8 @@ class Institution(Base):
     professional_credentials = Column(String, nullable=True)
     logo_key = Column(String(500), nullable=True)
     storage_used_bytes = Column(Integer, default=0, nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -173,7 +176,7 @@ class InstitutionDocument(Base):
     file_name = Column(String(255), nullable=True)
     mime_type = Column(String(100), nullable=True)
     size_bytes = Column(Integer, nullable=True)
-    status = Column(String(30), nullable=False, default="Pending")  # Pending|Approved|Rejected|More Information Required
+    status = Column(String(30), nullable=False, default="Pending")  # Pending|VERIFIED|REJECTED|MORE_INFORMATION_REQUIRED
     rejection_reason = Column(String, nullable=True)
     verified_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
@@ -181,7 +184,28 @@ class InstitutionDocument(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     institution = relationship("Institution", back_populates="verification_documents")
-    reviewer = relationship("User")
+    reviewer = relationship("User", foreign_keys=[verified_by])
+    versions = relationship("DocumentSubmissionVersion", back_populates="document", cascade="all, delete-orphan")
+
+
+class DocumentSubmissionVersion(Base):
+    __tablename__ = "document_submission_versions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_id = Column(UUID(as_uuid=True), ForeignKey("institution_documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number = Column(Integer, nullable=False, default=1)
+    storage_key = Column(String(500), nullable=False)
+    file_name = Column(String(255), nullable=True)
+    mime_type = Column(String(100), nullable=True)
+    size_bytes = Column(Integer, nullable=True)
+    submitted_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    status = Column(String(30), nullable=False, default="Submitted")
+    reviewer_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    review_reason = Column(String, nullable=True)
+
+    document = relationship("InstitutionDocument", back_populates="versions")
 
 
 class Staff(Base):
@@ -265,6 +289,22 @@ class CaseAssignment(Base):
 
     case = relationship("Case")
     staff = relationship("Staff", foreign_keys=[staff_id])
+
+
+class CaseClient(Base):
+    """Joint-client relationship (SRS 3.2.4). Primary client also kept on cases.client_id."""
+    __tablename__ = "case_clients"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    case_id = Column(UUID(as_uuid=True), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    client_id = Column(UUID(as_uuid=True), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(30), nullable=False, default="joint")  # primary | joint
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    case = relationship("Case", backref="case_clients")
+    client = relationship("Client")
+
+    __table_args__ = (UniqueConstraint("case_id", "client_id", name="uq_case_client"),)
 
 
 class CaseLog(Base):

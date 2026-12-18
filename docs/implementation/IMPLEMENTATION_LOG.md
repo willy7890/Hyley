@@ -45,3 +45,44 @@ Processed SRS Page 2 only: system overview verification, multi-institution isola
 - New tests and existing backend tests must be run in a proper dependency environment.
 - Registration endpoint now requires `admin_password` (security hardening); confirm compatibility with existing callers.
 - Need dedicated secure admin download endpoint for institution verification documents.
+
+## 2026-12-18 — SRS Page 3 Processing
+
+### Scope
+Processed SRS Page 3 only: institution verification workflow, client registry/identity matching/CRN rules, registry corrections/audit, and client login security hardening.
+
+### Code changes
+- `backend/app/models/entities.py`
+  - Added `Institution.institution_code`, `approved_at`, `approved_by`.
+  - Added `DocumentSubmissionVersion` for verification document resubmission history.
+  - Added `CaseClient` joint-client association table.
+- `backend/app/core/deps.py`
+  - `can_access_case` now allows joint clients via `CaseClient`.
+- `backend/app/api/v1/institutions.py`
+  - Registration now creates `Pending Verification` institution, creates inactive registrant staff, notifies superadmins, records security event.
+  - Verification document upload preserves prior submissions in `DocumentSubmissionVersion` (no overwrite) and resets current review state.
+  - Added document version history endpoint.
+  - Review/verify flow supports VERIFIED/REJECTED/MORE_INFORMATION_REQUIRED statuses, approval generates institution code, activates staff, notifies users, audits decisions.
+- `backend/app/api/v1/cases.py`
+  - Reworked client registration: identifier-based matching (email/phone), ambiguous conflict rejection, existing-user/institution linkage, issue type, court-case-number CRN reuse with joint-client linking, generated CRN for non-court cases, generic registration notification, transaction conflict handling.
+  - Added `PATCH /api/v1/clients/{client_id}` for registry corrections with masked before/after audit and notification.
+  - Client list supports search; client case queries include joint cases.
+- `backend/app/api/v1/admin.py`
+  - Dashboard counts scoped by tenant and grouped by litigation/non-litigation.
+- `backend/app/api/v1/auth.py`
+  - Client login uses generic authentication failures (no CRN account discovery).
+  - Added `POST /api/v1/auth/client/otp/request` generic CRN OTP initiation endpoint.
+- `backend/app/schemas/__init__.py`
+  - Extended `ClientCreate` (optional email, issue/court case fields) and added `ClientUpdate`.
+- `backend/migrations/versions/c8d2e3f4a5b6_srs_page3_verification_registry.py`
+  - Additive migration for institution approval fields, document version history table, case_clients table.
+
+### Tests executed
+- `python3 -m py_compile backend/app/models/entities.py backend/app/api/v1/institutions.py backend/app/api/v1/cases.py backend/app/api/v1/auth.py backend/app/api/v1/admin.py backend/app/core/deps.py backend/app/schemas/__init__.py backend/migrations/versions/c8d2e3f4a5b6_srs_page3_verification_registry.py` ✅ PASS
+- `pytest` (backend tests) ❌ NOT EXECUTED — project dependencies/pytest not installed in venvs in this environment.
+
+### Assumptions / risks
+- "Institution workspace" treated as approved tenant access to existing platform resources (no separate workspace table).
+- Case `case_number` remains globally unique in schema (stricter than institution-unique); code enforces institution-scoped reuse logic.
+- SMS/email delivery providers are not integrated; in-app notifications are recorded.
+- Multi-institution client selection remains blocked by existing one-client-profile auth model.

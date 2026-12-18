@@ -165,10 +165,24 @@ class VerificationAction(BaseModel):
 
 class ClientCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=255)
-    email: EmailStr
+    email: EmailStr | None = None
     phone: str | None = None
     password: str | None = None  # if omitted, CRN+OTP onboarding is used
     institution_id: UUID
+    address: str | None = Field(default=None, max_length=500)
+    identification_type: str | None = Field(default=None, max_length=50)
+    identification_number: str | None = Field(default=None, max_length=100, repr=False)
+    issue_type: str = Field(default="NON_LITIGATION", pattern="^(LITIGATION|NON_LITIGATION|litigation|non_litigation)$")
+    issue_description: str | None = Field(default=None, max_length=2000)
+    court_case_number: str | None = Field(default=None, max_length=100)
+    case_title: str | None = Field(default=None, max_length=500)
+
+
+class ClientUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=255)
+    email: EmailStr | None = None
+    phone: str | None = None
+    address: str | None = Field(default=None, max_length=500)
 
 
 class UserBrief(ORMModel):

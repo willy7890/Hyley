@@ -31,3 +31,28 @@
 - Decide/implement multi-institution client identity model (SRS 2.2.6) without breaking existing auth.
 - Add DB-level immutability controls (triggers/policies) for audit_logs/financial_transactions where PostgreSQL is used.
 - Expand scheduling to staff-specific availability and timezone normalization policy.
+
+## SRS Page 3 — Institution Verification, Client Registry, Registry Corrections & Client Login
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Registration created Draft and active admin staff immediately | 3.1.1/3.1.4/3.1.9 | Incorrect/partial | Register now sets `Pending Verification`, creates registrant staff as inactive, notifies superadmins, logs security event; approval activates staff and generates institution code | Partially Implemented | `api/v1/institutions.py` register/review |
+| No document version/resubmission history | 3.1.2 | Missing | Added `DocumentSubmissionVersion` model and version recording on upload; added versions listing endpoint | Implemented (API/model) | `models/entities.py`, `institutions.py` upload/list versions |
+| Document statuses did not match SRS naming | 3.1.2 | Partial | Verify endpoint now sets `VERIFIED/REJECTED/MORE_INFORMATION_REQUIRED`; approval/status checks accept legacy+new | Implemented | `institutions.py` verify_document/review_institution |
+| Approval did not generate Institution ID / activate registrant admin role after approval | 3.1.4 | Missing | Approval generates unique `institution_code`, sets approved_at/by, activates staff memberships, sends in-app notifications, audits | Partially Implemented | `institutions.py` review_institution |
+| Missing verification notifications for key events | 3.1.5 | Partial | Added in-app notifications for submission/approval/rejection/additional info | Partially Implemented | `institutions.py` |
+| Client registry lacked identity matching, issue type, court-case CRN rules, joint client handling | 3.2 | Partial/Missing | Reworked `POST /clients` to match by email/phone only, support existing identities/multi-institution link, enforce ambiguity conflict, create/reuse case by court case number, add joint client, generate CRN when absent, send generic registration notification | Partially Implemented | `api/v1/cases.py` create_client, `models/entities.py` CaseClient |
+| Case access didn't include joint clients | 3.2.4 | Missing | Added CaseClient model and included joint-client checks in deps/case listing/my-cases | Implemented | `core/deps.py`, `cases.py` |
+| Registry corrections endpoint missing (before/after audit + notification) | 3.3 | Missing | Added `PATCH /api/v1/clients/{client_id}` with tenant/permission checks, masked before/after audit, in-app notification | Partially Implemented | `cases.py` update_client |
+| Dashboard not grouped by litigation/non-litigation and leaked global counts | 3.2.6 / 2.2 | Partial | Added tenant-scoped litigation/non-litigation counts and scoped storage/alerts | Implemented | `admin.py` dashboard |
+| Client login leaked account existence / weak CRN discovery | 3.4 | Incorrect | Client login now returns generic auth failure; added CRN-based OTP request endpoint with generic response | Partially Implemented | `api/v1/auth.py` |
+| OTP/PIN/session hardening incomplete (cooldown, PIN attempt limits, device/session management, recovery) | 3.4.2-3.4.5 | Partial | Kept hashed OTP/PIN, expiry, attempts, rotation/revocation; documented remaining gaps | Partially Implemented | `auth.py`, existing session model |
+
+### Remaining high-priority gaps (Page 3 related)
+- Run pytest suite in an environment with dependencies installed.
+- Add real SMS/email delivery provider integration and configurable templates; wire NotificationDelivery status updates.
+- Implement secure multi-institution client selection (blocked by current one-client-profile auth model).
+- Add PIN attempt rate limiting/reset/recovery and device session list/revoke endpoints.
+- Persist client address/identification metadata in a secure model (currently not stored / partially accepted).
+- Add institution verification officer role/permissions distinct from superadmin.
+- Add DB-level RLS/immutability policies for PostgreSQL deployments.

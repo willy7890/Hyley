@@ -28,3 +28,23 @@
 
 ## Next
 - Await next SRS page. Do not implement unrelated features.
+
+## SRS Page 3 Status (2026-12-18)
+- Requirements extracted: 24 tracked requirements (see SRS Page 3 section in `docs/requirements/REQUIREMENTS_TRACEABILITY.md`).
+- Implemented/fixed in this pass:
+  - Institution registration now enters `Pending Verification`, creates inactive registrant staff, and notifies superadmins.
+  - Verification document resubmission history added (`DocumentSubmissionVersion`) with versions endpoint; verify statuses aligned to VERIFIED/REJECTED/MORE_INFORMATION_REQUIRED.
+  - Institution approval flow now generates unique institution code, activates staff, records approval metadata, and sends in-app notifications.
+  - Client registry creation hardened: identity matching by email/phone, ambiguity conflict, existing identity reuse across institutions, court-case-number CRN reuse with joint-client linking, generated CRN when absent, registration notification (no confidential case details).
+  - Joint-client case access/listing support added.
+  - Client registry correction endpoint added with masked before/after audit and notification.
+  - Dashboard litigation/non-litigation counts added and tenant-scoped.
+  - Client login hardened against CRN account discovery (generic errors) and CRN OTP initiation endpoint added.
+- Verification:
+  - Python syntax compile check: PASS.
+  - Pytest: NOT EXECUTED (backend deps/pytest not installed in project venvs).
+- Remaining blockers/gaps:
+  - Real SMS/email delivery + configurable templates + delivery status wiring.
+  - Multi-institution client selection + identity-model change (needs approval).
+  - PIN attempt limits/recovery/reset and device session management endpoints.
+  - Verification officer role separation and full approval-gate audit across all endpoints.
