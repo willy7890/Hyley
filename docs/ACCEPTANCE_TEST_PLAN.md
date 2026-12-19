@@ -84,3 +84,26 @@ Defines acceptance scenarios for core HYMAZON Law Suit Application workflows. Te
 - No unresolved critical security/financial/tenant-isolation defects.
 - RTO/RPO/backup restore evidenced.
 - Stakeholder-pending decisions resolved or explicitly feature-flagged off.
+
+## 5. Execution Results (2026-12-19, local environment)
+
+Environment: FastAPI `localhost:8000` + PostgreSQL 18 on `localhost:5434` (database `court`, migrations
+at head `j6e7f8g9h0i1`), main frontend dev `localhost:3005`, admin dev `localhost:3000`.
+
+| ID | Scenario | Result | Evidence |
+|---|---|---|---|
+| AT-AUTH-001 | Valid staff/admin login | PASS | `POST /auth/login` → 200 + MFA challenge; `POST /auth/login/mfa` → 200 token; `GET /auth/me` → 200 `["INSTITUTION_ADMIN"]` |
+| AT-AUTH-002 | Invalid credentials rejected | PASS | wrong password → 401 `Invalid credentials` (no token issued) |
+| AT-AUTH-003 | Client OTP login | PASS | `POST /auth/otp/request` → 200 `dev_code`; `POST /auth/client/login` → 200 token; `/auth/me` → 200 `["CLIENT"]`, `platform=client_web` |
+| AT-AUTH-004 | Login throttling | PASS | `tests/test_auth.py::test_login_rate_limit` (11th attempt → 429) |
+| AT-REG-001 | Registration validation | PASS | `POST /institutions/register` malformed → 422 with per-field detail |
+| AT-REG-002 | Duplicate registration rejected | PASS | duplicate CRN → 409 `CRN already registered` |
+| AT-REG-003 | Mandatory docs before submit | PASS | `tests/test_srs_page2.py::test_registration_requires_mandatory_docs_and_fields_before_submit` |
+| AT-SEC-001 | Cross-tenant document isolation | PASS | `tests/test_srs_page2.py::test_client_cannot_see_other_clients_case_documents` |
+| AT-FIN-001 | Ledger reversal append-only | PASS | `tests/test_srs_page2.py::test_ledger_reversal_is_append_only` |
+| AT-OPS-002 | CORS for consolidated frontend origin | PASS | preflight and real POST from `http://localhost:8000`/`:3005` return `access-control-allow-origin: http://localhost:3005` |
+| AT-QA-001 | Test suite health | PASS | `python3 -m pytest backend/tests -q` → **15 passed** (repeat run stable) |
+| AT-QA-002 | Frontend type-check/build | PASS | `portals/main` and `frontend`: `tsc --noEmit` exit 0, `vite build` success |
+
+Not executed in this pass: Flutter/mobile tests (no Flutter SDK), browser E2E, Vercel deployment,
+backup/restore drill (AT-OPS-001), notification-delivery and payment-gateway scenarios (no provider).

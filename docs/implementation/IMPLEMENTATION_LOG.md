@@ -283,3 +283,57 @@ Audited Section 6 requirements against existing Legal Official mobile scaffold a
 - Read-only enforcement is applied on gated feature/limit paths; a full write-endpoint audit is still needed.
 - External chat classification uses a conservative heuristic (client/published context).
 - CRN constraint migration is best-effort due cross-DB constraint-name differences.
+
+## 2026-12-19 — Environment recovery, migration correctness, and executable acceptance tests
+
+### Context
+The local PostgreSQL instance was down (stale `postmaster.pid` for PID 3402, now reused by an unrelated
+shell) and the database was only at the initial Alembic revision, so backend login/registration could not
+be exercised end to end.
+
+### Environment / data changes
+- Recovered PostgreSQL (`~/Library/Application Support/Postgres/var-18`, port **5434**) by removing the
+  stale `postmaster.pid` after confirming no postmaster owned that data directory, then starting with
+  `pg_ctl ... -o "-p 5434"`. `/health/` now reports `{"status":"healthy","checks":{"database":"ok"}}`.
+- Applied the outstanding migration chain: `9248ace0362f -> j6e7f8g9h0i1` (head). DB was previously
+  missing `users.system_admin_role_code` and all SRS page 2/3/4, signature, invite, refund/disbursement,
+  SRS 10 and SRS 11/12 objects.
+
+### Code fixes
+- `backend/app/models/entities.py` — `Document.signature_requests` now declares
+  `foreign_keys="SignatureRequest.document_id"` (two FK paths to `documents` made mapper configuration
+  fail, which turned every request into a 500).
+- `backend/migrations/versions/i5d6e7f8g9h0_srs10_case_subscription_integrity.py` — constraint drops are
+  now existence-checked (`pg_constraint` lookup / inspector fallback) instead of `try/except: pass`.
+  Dropping a non-existent constraint aborts a Postgres transaction, so the swallowed error previously
+  made `alembic upgrade` fail with a misleading `InFailedSqlTransaction`; also removed a `::regclass`
+  bind that SQLAlchemy's `text()` parser mis-read (now `to_regclass(:tbl)`).
+- `backend/tests/conftest.py` — autouse fixture clears the module-level login/OTP rate limiter state
+  between tests. The limiter is a process-wide singleton, so earlier tests' attempts caused later tests
+  to fail with 429 (a test-isolation defect, not a product defect); production limits are unchanged.
+- `backend/tests/test_srs_page2.py` — registration now asserts `Pending Verification` (SRS 3.1.1, the
+  behaviour set in a later pass) instead of the superseded `Draft`; error-shape assertion no longer
+  dereferences a non-existent `error.details` key.
+- `backend/tests/test_auth.py` — added `test_login_rate_limit` (10 attempts/5 min → 429) so the throttle
+  is verified rather than only suppressed in tests.
+
+### Verification (executed)
+- `python3 -m pytest backend/tests -q` → **15 passed** (repeat run: 15 passed). Previously the suite was
+  blocked by the mapper error.
+- Live API acceptance sweep against `localhost:8000` with the recovered DB:
+  wrong password → **401**; valid login → **200 + MFA challenge**; MFA step → **200 token**;
+  `/auth/me` → **200 `["INSTITUTION_ADMIN"]`**; malformed registration → **422 with field details**;
+  duplicate CRN → **409**; OTP request → **200 `dev_code`**; client OTP login → **200**;
+  client `/auth/me` → **200 `["CLIENT"]` / `client_web`** (role data required for portal routing);
+  CORS preflight **and** real POST from `http://localhost:3005` → `access-control-allow-origin` present;
+  `/health/` → **200 healthy**.
+- `portals/main` and `frontend`: `npx tsc --noEmit` → exit 0; `npx vite build` → success.
+
+### Notes / gaps
+- Flutter tests still blocked (no Flutter SDK); no Vercel deployment performed.
+- `docs/API_CONTRACT.md` documents an `{"error":{...}}` envelope, but FastAPI `HTTPException` responses
+  still return `{"detail":...}` (both frontends read `detail`). Left unchanged to avoid a breaking API
+  change; flagged as a contract cleanup item.
+- Institution status after registration is `Pending Verification` while formal document submission moves
+  it to `Submitted`; if stakeholders want a true `Draft` draft-then-submit step, that is a decision to
+  record in `docs/OPEN_DECISIONS.md`.

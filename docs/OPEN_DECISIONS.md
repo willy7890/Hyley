@@ -112,3 +112,19 @@ Decisions required:
 - TanzLII live query access terms/rate limits/licensing.
 - NALIS access terms/licensing.
 - Video infrastructure/provider (self-hosted vs managed) for native in-house meeting service.
+
+## 9. Institution Registration Status Flow (PENDING)
+- Current behaviour: `POST /institutions/register` creates the institution directly in `Pending Verification`
+  (SRS 3.1.1 pass); formal document submission then moves it to `Submitted` for System Administrator review.
+- Alternative requested by the original test expectation: a true `Draft` state where the registrant fills the
+  form, uploads the three mandatory documents, and only then submits (SRS 3.1.3 lists `DRAFT` in the workflow).
+- Decision needed: whether registration should start in `Draft` (draft-then-submit) or `Pending Verification`.
+  Not implemented either way without confirmation; `tests/test_srs_page2.py` currently asserts the live behaviour.
+
+## 10. API Error Envelope Consistency (PENDING)
+- `docs/API_CONTRACT.md` specifies `{"error":{"code","message","details"}}` for all errors, and unhandled
+  exceptions already return that shape.
+- FastAPI `HTTPException` paths (401/403/404/409/422/429) return `{"detail": ...}`; both web frontends and
+  the admin app read `detail`.
+- Decision needed: adopt the documented envelope everywhere (breaking change requiring coordinated frontend
+  updates) or amend the contract to document `detail` for HTTPException responses.

@@ -514,7 +514,14 @@ class Document(Base):
     institution = relationship("Institution", back_populates="documents")
     case = relationship("Case", back_populates="documents")
     uploader = relationship("User")
-    signature_requests = relationship("SignatureRequest", back_populates="document", cascade="all, delete-orphan")
+    # SignatureRequest has two FK paths to documents (document_id and
+    # copied_from_document_id); only document_id owns this relationship.
+    signature_requests = relationship(
+        "SignatureRequest",
+        foreign_keys="SignatureRequest.document_id",
+        back_populates="document",
+        cascade="all, delete-orphan",
+    )
 
 
 class SignatureRequest(Base):

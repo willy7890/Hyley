@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Scale, ShieldCheck, KeyRound } from 'lucide-react'
+import { Scale, ShieldCheck, ArrowRight, KeyRound, BadgeCheck, Clock } from 'lucide-react'
 import { api, tokenStore } from '@shared/api/client'
+import { useFeedback, friendlyError } from '@shared/lib/feedback'
 import { Button, Input } from '../components/ui'
 
 export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
@@ -8,62 +9,145 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
   const [otp, setOtp] = useState('')
   const [pin, setPin] = useState('')
   const [step, setStep] = useState<'request' | 'verify'>('request')
-  const [error, setError] = useState('')
-  const [msg, setMsg] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const fb = useFeedback('Working...')
 
   const requestOtp = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setError(''); setMsg('')
+    e.preventDefault()
+    if (!crn.trim()) { setFieldErrors({ crn: 'Client CRN is required.' }); return }
+    setFieldErrors({})
+    if (!fb.start('Sending secure code...')) return
     try {
       const res = await api.post<any>('/auth/otp/request', { destination: crn, purpose: 'login' })
-      setMsg(res.dev_code ? `OTP sent. Development code: ${res.dev_code}` : 'OTP sent. Check your registered contact.')
+      fb.success('Code sent', res.dev_code
+        ? `A one-time code has been sent to your registered contact. Development code: ${res.dev_code}`
+        : 'A one-time code has been sent to your registered contact.')
       setStep('verify')
-    } catch (err: any) { setError(err.message) } finally { setLoading(false) }
+    } catch (err: any) {
+      fb.error(friendlyError(err, 'We could not send a code. Please check your CRN and try again.'), 'Request failed')
+    }
   }
 
   const verify = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setError('')
+    e.preventDefault()
+    const errs: Record<string, string> = {}
+    if (!crn.trim()) errs.crn = 'Client CRN is required.'
+    if (!otp.trim()) errs.otp = 'One-time code is required.'
+    else if (!/^\d{6}$/.test(otp.trim())) errs.otp = 'Enter the 6-digit code.'
+    setFieldErrors(errs)
+    if (Object.keys(errs).length > 0) return
+    if (!fb.start('Verifying your code...')) return
     try {
       const data = await api.post<any>('/auth/client/login', { crn, otp, pin: pin || undefined, platform: 'client_web' })
       tokenStore.set(data.access_token, data.refresh_token)
+      fb.success('Login successful!', 'Welcome back. Redirecting you to your workspace...')
+      await new Promise(r => setTimeout(r, 1000))
       await onSuccess()
-    } catch (err: any) { setError(err.message) } finally { setLoading(false) }
+    } catch (err: any) {
+      fb.error(friendlyError(err, 'Invalid or expired code. Please try again.'), 'Verification failed')
+    }
   }
 
+  const err = (k: string) => fieldErrors[k] ? <p className="text-xs text-red-600 mt-1.5" role="alert">{fieldErrors[k]}</p> : null
+
   return (
-    <div className="min-h-screen bg-[var(--background)] flex">
-      <div className="hidden lg:flex lg:w-1/2 bg-[var(--sidebar-bg)] text-white p-12 flex-col justify-between">
-        <div className="flex items-center gap-3"><div className="w-11 h-11 rounded-xl bg-[var(--primary)] flex items-center justify-center"><Scale size={22} /></div><div><div className="font-semibold text-lg">Law Suit</div><div className="text-sm text-white/60">Client Portal</div></div></div>
-        <div>
-          <p className="text-[var(--accent-foreground)] font-semibold text-sm tracking-wide uppercase mb-3">For ordinary clients</p>
-          <h1 className="text-4xl font-bold leading-tight mb-4">Follow your case clearly and securely.</h1>
-          <p className="text-white/70 text-lg max-w-lg">See published updates, invoices, meetings, and messages from your legal institution — on web or Android.</p>
+    <div className="min-h-screen bg-[var(--background)] grid lg:grid-cols-2">
+      <section className="hidden lg:flex relative overflow-hidden border-r border-[var(--border)] bg-[linear-gradient(160deg,#F7FAF7_0%,#EDF5EE_55%,#F6F8F6_100%)] p-12 xl:p-16 flex-col justify-between">
+        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full border border-[var(--border)]" />
+        <div className="absolute top-24 right-10 w-40 h-40 rounded-full border border-[var(--border)]" />
+        <div className="relative flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm"><Scale size={22} /></div>
+          <div>
+            <div className="text-xl font-bold tracking-tight text-[var(--text-main)]">HYMAZON CHARTER</div>
+            <div className="text-xs tracking-[0.18em] uppercase text-[var(--text-secondary)]">Client Portal</div>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-sm text-white/60"><ShieldCheck size={16} className="text-[var(--accent-foreground)]" /> CRN + OTP access. Your confidential information stays protected.</div>
-      </div>
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
+
+        <div className="relative max-w-xl">
+          <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-white/80 px-4 py-1.5 text-xs font-semibold text-[var(--primary)] mb-6">
+            <ShieldCheck size={14} /> Secure client access
+          </p>
+          <h1 className="text-4xl xl:text-5xl font-bold leading-[1.1] tracking-tight text-[var(--text-main)]">
+            Follow your legal matters with clarity and confidence.
+          </h1>
+          <p className="mt-5 text-lg leading-relaxed text-[var(--text-secondary)] max-w-lg">
+            Access case updates, invoices, meetings, documents, and messages from your legal institution in one secure workspace.
+          </p>
+          <div className="mt-10 grid grid-cols-3 gap-5 max-w-lg">
+            {[{icon:<BadgeCheck size={16}/>,t:'Secure',d:'Protected access'},{icon:<Clock size={16}/>,t:'Transparent',d:'Real-time updates'},{icon:<ShieldCheck size={16}/>,t:'Confidential',d:'Private records'}].map(i=>(
+              <div key={i.t} className="rounded-xl border border-[var(--border)] bg-white/70 p-4">
+                <div className="w-8 h-8 rounded-lg bg-[var(--green-tint)] text-[var(--primary)] flex items-center justify-center mb-3">{i.icon}</div>
+                <div className="text-sm font-semibold text-[var(--text-main)]">{i.t}</div>
+                <div className="text-xs text-[var(--text-secondary)] mt-1">{i.d}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative text-sm text-[var(--text-secondary)]">
+          SIBARY Innovation & Technology Company Ltd.
+        </div>
+      </section>
+
+      <section className="flex items-center justify-center p-6 sm:p-10 lg:p-12">
         <div className="w-full max-w-md">
-          <div className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">Law Suit</span></div>
-          <h2 className="text-2xl font-bold text-[var(--text-main)]">Sign in with your CRN</h2>
-          <p className="text-[var(--text-secondary)] mt-2 mb-8">Use the Case/Client Reference Number provided by your institution.</p>
-          {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-sm">{error}</div>}
-          {msg && <div className="mb-4 rounded-lg border border-[var(--green-tint-strong)] bg-[var(--green-tint)] text-[var(--green-deep)] px-4 py-3 text-sm">{msg}</div>}
-          {step === 'request' ? (
-            <form onSubmit={requestOtp} className="space-y-5">
-              <div><label className="form-label">Client CRN</label><Input value={crn} onChange={e => setCrn(e.target.value)} placeholder="e.g. CLI-XXXX-00001" required /></div>
-              <Button type="submit" disabled={loading} className="w-full justify-center">{loading ? 'Sending OTP...' : 'Send OTP'}</Button>
-            </form>
-          ) : (
-            <form onSubmit={verify} className="space-y-5">
-              <div><label className="form-label">Client CRN</label><Input value={crn} onChange={e => setCrn(e.target.value)} required /></div>
-              <div><label className="form-label">OTP code</label><Input value={otp} onChange={e => setOtp(e.target.value)} placeholder="6-digit code" required /></div>
-              <div><label className="form-label">PIN (optional)</label><Input type="password" value={pin} onChange={e => setPin(e.target.value)} placeholder="If you set a PIN" /></div>
-              <Button type="submit" disabled={loading} className="w-full justify-center"><KeyRound size={16} />{loading ? 'Verifying...' : 'Verify & sign in'}</Button>
-              <button type="button" className="text-sm text-[var(--primary)] hover:underline" onClick={() => setStep('request')}>Request a new OTP</button>
-            </form>
-          )}
+          <div className="lg:hidden flex items-center gap-3 mb-8">
+            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center"><Scale size={20} /></div>
+            <div><div className="font-semibold">HYMAZON CHARTER</div><div className="text-xs text-[var(--text-secondary)]">Client Portal</div></div>
+          </div>
+
+          <div className="mb-6">
+            <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[var(--primary)] mb-3">Client sign in</p>
+            <h2 className="text-3xl font-bold tracking-tight text-[var(--text-main)]">Welcome back</h2>
+            <p className="text-[var(--text-secondary)] mt-2 leading-relaxed">Sign in with your CRN and one-time code to access your case workspace.</p>
+          </div>
+
+          <div className="mb-5">{fb.NoticeBox}</div>
+
+          <div className="surface-card p-6 sm:p-7">
+            {step === 'request' ? (
+              <form onSubmit={requestOtp} noValidate className="space-y-5">
+                <div>
+                  <label className="form-label" htmlFor="crn">Client CRN</label>
+                  <Input id="crn" value={crn} onChange={e => { setCrn(e.target.value); if (fieldErrors.crn) setFieldErrors({}) }} placeholder="Enter your CRN" aria-invalid={!!fieldErrors.crn} required />
+                  {err('crn')}
+                  <p className="text-xs text-[var(--text-secondary)] mt-2">Use the case/client reference number provided by your institution.</p>
+                </div>
+                <Button type="submit" disabled={fb.submitting} className="w-full justify-center">
+                  {fb.submitting ? 'Sending secure code...' : 'Send secure code'} <ArrowRight size={16} />
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={verify} noValidate className="space-y-5">
+                <div>
+                  <label className="form-label" htmlFor="crn-verify">Client CRN</label>
+                  <Input id="crn-verify" value={crn} onChange={e => setCrn(e.target.value)} aria-invalid={!!fieldErrors.crn} required />
+                  {err('crn')}
+                </div>
+                <div>
+                  <label className="form-label" htmlFor="otp">One-time code (OTP)</label>
+                  <Input id="otp" inputMode="numeric" maxLength={6} value={otp} onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); if (fieldErrors.otp) setFieldErrors({ ...fieldErrors, otp: '' }) }} placeholder="Enter 6-digit code" aria-invalid={!!fieldErrors.otp} required />
+                  {err('otp')}
+                </div>
+                <div>
+                  <label className="form-label" htmlFor="pin">PIN <span className="text-[var(--text-secondary)] font-normal">(optional)</span></label>
+                  <Input id="pin" type="password" autoComplete="off" value={pin} onChange={e => setPin(e.target.value)} placeholder="Enter PIN if set" />
+                </div>
+                <Button type="submit" disabled={fb.submitting} className="w-full justify-center">
+                  <KeyRound size={16} /> {fb.submitting ? 'Verifying...' : 'Verify and sign in'}
+                </Button>
+                <button type="button" className="text-sm text-[var(--primary)] hover:underline font-medium" onClick={() => { setStep('request'); setOtp(''); fb.reset(); setFieldErrors({}) }}>
+                  Use a different CRN / resend code
+                </button>
+              </form>
+            )}
+          </div>
+
+          <p className="text-xs text-[var(--text-secondary)] mt-6 leading-relaxed">
+            Protected access. Your information is handled confidentially and actions may be logged for security.
+          </p>
         </div>
-      </div>
+      </section>
     </div>
   )
 }

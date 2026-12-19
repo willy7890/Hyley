@@ -78,3 +78,17 @@ def test_otp_rate_limit(client, db):
             assert response.status_code == 200
         else:
             assert response.status_code == 429
+
+
+def test_login_rate_limit(client, db):
+    """Repeated failed logins from one IP are throttled (10 per 5 minutes)."""
+    _make_user(db, "ratelimited@example.com")
+    for i in range(11):
+        response = client.post("/api/v1/auth/login", json={
+            "email": "ratelimited@example.com", "password": "wrong-password",
+        })
+        if i < 10:
+            assert response.status_code == 401, response.text
+        else:
+            assert response.status_code == 429, response.text
+            assert "Too many login attempts" in response.text

@@ -162,3 +162,16 @@
 | CRN uniqueness scope | Incorrect (global unique) | Changed to composite unique (institution_id, case_number) model + migration best-effort | Implemented (code/migration) | `entities.py`, migration |
 | Full data-model audit (31 entities) | Partial | Audited existing models; no duplicates added; gaps documented | Partially Implemented | entities/migrations/docs |
 | Pending | - | - | Pending | gateway-verified paid-plan activation, concurrency locks, full endpoint read-only hardening, holiday calendar, full identity-match tests, DB append-only constraints. |
+
+## Verification / Test Health — 2026-12-19 pass
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Backend untestable: SQLAlchemy mapper failure on `Document.signature_requests` (two FK paths) turned every request into 500 | Cross-cutting (2.2/5.x) | Blocking | Declared `foreign_keys="SignatureRequest.document_id"` on the relationship | Resolved | `models/entities.py`; login now returns 401/200 instead of 500 |
+| Database schema behind code (DB at initial revision; missing `users.system_admin_role_code` and SRS page 2–12 objects) | All | Blocking | Applied Alembic chain `9248ace0362f → j6e7f8g9h0i1` | Resolved | `alembic current` → head; `/health/` healthy |
+| Migration `i5d6e7f8g9h0` failed on PostgreSQL: dropped non-existent constraints abort the transaction and were swallowed by `except: pass` | 10.1/10.3 | Blocking | Existence-checked constraint drops (`pg_constraint`/inspector); `to_regclass()` instead of `::regclass` | Resolved | `alembic upgrade` completes to head |
+| Local PostgreSQL unavailable (stale `postmaster.pid`) — no end-to-end auth testing possible | 4.1 | Blocking | Verified no postmaster owned the data dir, removed stale pid, restarted on port 5434 | Resolved | `/health/` → `{"status":"healthy"}` |
+| Test suite blocked / order-dependent failures caused by process-wide login+OTP rate limiter leaking between tests | 4.1 | Blocking | Autouse fixture clears limiter state per test (production limits unchanged); added `test_login_rate_limit` | Resolved | `pytest backend/tests -q` → **15 passed** (stable across runs) |
+| Stale test expectation: registration asserted `Draft` although SRS 3.1.1 pass set `Pending Verification` | 3.1.1 | Divergent | Test aligned to implemented/documented behaviour; error-shape assertion no longer dereferences a missing key | Resolved | `tests/test_srs_page2.py` |
+| `docs/API_CONTRACT.md` documents `{"error":{...}}` but FastAPI `HTTPException` returns `{"detail":...}` (both frontends read `detail`) | API contract | Open (documented) | Not changed to avoid a breaking API change; flagged for a deliberate contract decision | Open | `main.py` exception handlers, `portals/shared/src/api/client.ts` |
+| Institution status after registration is `Pending Verification` (no true `Draft` draft-then-submit step) | 3.1.1/3.1.3 | Open | Behaviour kept; recorded for stakeholder decision | Open | `institutions.py` register/submit; `docs/OPEN_DECISIONS.md` |
