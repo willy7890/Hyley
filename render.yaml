@@ -1,4 +1,4 @@
-# Render deployment configuration for Hyley backend
+# Render deployment configuration for Hyley backend - Python 3.11 fix
 # Backend is in the `backend/` subdirectory
 
 services:
