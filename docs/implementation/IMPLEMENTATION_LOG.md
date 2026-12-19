@@ -215,3 +215,125 @@ Audited Section 6 requirements against existing Legal Official mobile scaffold a
 - Email delivery for invitations is not integrated; API returns token for controlled/testing use but does not claim email sent.
 - 7.1B limited public access intentionally not implemented (specs missing).
 - Client mobile app remains scaffold-level for most Section 7 modules.
+
+## 2026-12-18 — SRS 7.1 Continuation + Section 8 (8.1, 8.2 Dashboard/User Approvals)
+
+### Scope
+- Implemented only requested SRS continuation: Section 7.1 additions (invite management/security/default restrictions + public access controls) and Section 8.1/8.2 (Dashboard + User Approvals/Institution Verification). Did not implement other 8.2 modules.
+
+### Code changes
+- `backend/app/models/entities.py` — extended `CaseAccessInvitation` with OTP/token-used fields; added `CasePublicAccess` (5 independent default-OFF switches + public token); added `User.system_admin_role_code`.
+- `backend/app/core/config.py` — added `CASE_INVITE_EXPIRY_HOURS` (configurable invite expiry).
+- `backend/app/core/permissions.py` — added 9 SRS 8.1 system administrative role codes and least-privilege mappings; added `is_system_admin_role` helper.
+- `backend/app/core/deps.py` — loaded `system_admin_role_code` into principals; added `require_system_permission` to prevent institution-role escalation into system admin actions.
+- `backend/app/api/v1/cases.py` — hardened team invites (owner-only management, configurable expiry, single-use token, OTP issuance/verification before access, bulk revoke, institution notifications, masked emails, audit). Added case public-access config endpoints and read-only public token endpoints with strict field filtering.
+- `backend/app/api/v1/collaboration.py` — added meeting public-participation warning/start acknowledgement endpoints.
+- `backend/app/api/v1/admin.py` — upgraded dashboard to real metrics (institutions by status/users/clients/cases/subscriptions/revenue confirmed-only/system health/alerts); added protected admin role-change request/confirm (password reauth + OTP + audit); blocked system-role assignment via normal create-user flow.
+- `backend/app/api/v1/institutions.py` — added suspend/restore endpoints (system-permission gated, audit+notification); tightened verification/review endpoints to system permission.
+- `backend/app/api/v1/router.py` — registered public case-access router.
+- `backend/migrations/versions/g3b4c5d6e7f8_srs71b_public_access_and_invite_security.py` — additive migration for invite security fields, `case_public_access`, and `users.system_admin_role_code`.
+- `frontend/src/pages/Dashboard.tsx` — displays SRS 8.2 dashboard metrics (including clients/subscriptions/revenue/health/alerts).
+- `frontend/src/pages/Verification.tsx` — added suspend/restore actions.
+
+### Tests / verification
+- `python3 -m py_compile backend/app/core/config.py backend/app/core/permissions.py backend/app/core/deps.py backend/app/models/entities.py backend/app/api/v1/admin.py backend/app/api/v1/cases.py backend/app/api/v1/collaboration.py backend/app/api/v1/institutions.py backend/app/api/v1/router.py backend/migrations/versions/g3b4c5d6e7f8_srs71b_public_access_and_invite_security.py` — PASS.
+- Pytest / frontend build / Flutter tests — NOT EXECUTED (pytest deps unavailable in env; frontend build not run in this pass).
+
+### Limitations / pending
+- Section 16 permission matrix details remain pending; least-privilege defaults applied.
+- No real SMS/email delivery for OTP/invite links (dev OTP/token only in DEBUG+development; no fake delivery).
+- Public access has no expiry/duration because SRS did not specify; token-based access implemented minimally.
+- No mobile/web UI for team-invite management or public-access toggles.
+- System health probes only DB directly; storage/notification probes reported as unknown.
+
+## 2026-12-18 — SRS 8.2 Remaining / 8.3 / 8.4 / 9 (targeted backend foundations)
+
+### Code changes
+- `backend/app/core/seed.py` — updated plan seed to SRS 9 supplied values (TZS monthly price 0/200000/350000/custom sentinel; legal officials 1/10/50/unlimited; registered clients 1/100/500/custom). Existing feature rows preserved (capability matrix otherwise incomplete).
+- `backend/app/api/v1/finance.py` — updated DEFAULT_LIMITS/enforce_limit (SRS 9, custom/unlimited handling); added system-gated/audited subscription plan create/patch endpoints; added refund request/decision/reversal workflow endpoints (5 Mon-Fri working-day window, holiday calendar dependency documented, no fake gateway execution) and disbursement request/review/settle workflow endpoints (approval + settlement reference required).
+- `backend/app/models/entities.py` — added `ExceptionalCaseAccessGrant`; extended `Refund` and `DisbursementRequest` workflow fields.
+- `backend/app/api/v1/admin.py` — added exceptional-access grant/list/revoke endpoints (purpose required, audited, metadata scope only).
+- `backend/migrations/versions/h4c5d6e7f8g9_srs83_84_refund_disbursement_exceptional_access.py` — additive migration for exceptional access and refund/disbursement workflow fields.
+
+### Tests / verification
+- `python3 -m py_compile backend/app/models/entities.py backend/app/api/v1/finance.py backend/app/api/v1/admin.py backend/app/api/v1/cases.py backend/app/api/v1/collaboration.py backend/app/core/permissions.py backend/app/core/deps.py backend/app/core/seed.py backend/app/core/config.py backend/migrations/versions/g3b4c5d6e7f8_srs71b_public_access_and_invite_security.py backend/migrations/versions/h4c5d6e7f8g9_srs83_84_refund_disbursement_exceptional_access.py` — PASS.
+- Pytest/frontend/Flutter — NOT EXECUTED.
+
+### Blocked / not implemented
+- No live banking gateway, reconciliation jobs, or real refund/disbursement settlement confirmation.
+- Holiday calendar not configured; working-day calculation excludes weekends only (documented).
+- No full performance/APM/backup/notification-template/secrets-manager/admin UI modules.
+- SRS 9 capability matrix beyond supplied fields remains incomplete.
+
+## 2026-12-18 — SRS 9 (Complete) / Section 10 (Data Model) targeted pass
+
+### Code changes
+- `backend/app/api/v1/finance.py` — completed SRS 9 backend entitlements: plan feature matrix (meetings/invoices/invoice_reissue/chat internal+external/law_search/signatures/eOffice), eOffice storage byte limits, subscription grace-period/read-only state (`get_subscription_state`, `enforce_subscription_writable`), structured limit/feature errors, invoice feature gates, subscription history preservation on plan change (`is_current`).
+- `backend/app/api/v1/collaboration.py` — enforced meetings entitlement, chat internal/external mode, and eOffice storage limit on uploads.
+- `backend/app/api/v1/admin.py` — enforced law-search feature gate for institution context.
+- `backend/app/models/entities.py` — Case CRN uniqueness scoped to institution (`institution_id`,`case_number`); InstitutionSubscription `is_current` and non-unique institution_id for historical rows.
+- `backend/migrations/versions/i5d6e7f8g9h0_srs10_case_subscription_integrity.py` — best-effort migration for subscription history/CRN uniqueness scope.
+
+### Tests / verification
+- `python3 -m py_compile backend/app/api/v1/finance.py backend/app/api/v1/collaboration.py backend/app/api/v1/admin.py backend/app/models/entities.py backend/migrations/versions/i5d6e7f8g9h0_srs10_case_subscription_integrity.py` — PASS.
+- Pytest/frontend/Flutter — NOT EXECUTED.
+
+### Notes / gaps
+- Paid-plan activation is not tied to verified gateway payment confirmation (no gateway integration).
+- Read-only enforcement is applied on gated feature/limit paths; a full write-endpoint audit is still needed.
+- External chat classification uses a conservative heuristic (client/published context).
+- CRN constraint migration is best-effort due cross-DB constraint-name differences.
+
+## 2026-12-19 — Environment recovery, migration correctness, and executable acceptance tests
+
+### Context
+The local PostgreSQL instance was down (stale `postmaster.pid` for PID 3402, now reused by an unrelated
+shell) and the database was only at the initial Alembic revision, so backend login/registration could not
+be exercised end to end.
+
+### Environment / data changes
+- Recovered PostgreSQL (`~/Library/Application Support/Postgres/var-18`, port **5434**) by removing the
+  stale `postmaster.pid` after confirming no postmaster owned that data directory, then starting with
+  `pg_ctl ... -o "-p 5434"`. `/health/` now reports `{"status":"healthy","checks":{"database":"ok"}}`.
+- Applied the outstanding migration chain: `9248ace0362f -> j6e7f8g9h0i1` (head). DB was previously
+  missing `users.system_admin_role_code` and all SRS page 2/3/4, signature, invite, refund/disbursement,
+  SRS 10 and SRS 11/12 objects.
+
+### Code fixes
+- `backend/app/models/entities.py` — `Document.signature_requests` now declares
+  `foreign_keys="SignatureRequest.document_id"` (two FK paths to `documents` made mapper configuration
+  fail, which turned every request into a 500).
+- `backend/migrations/versions/i5d6e7f8g9h0_srs10_case_subscription_integrity.py` — constraint drops are
+  now existence-checked (`pg_constraint` lookup / inspector fallback) instead of `try/except: pass`.
+  Dropping a non-existent constraint aborts a Postgres transaction, so the swallowed error previously
+  made `alembic upgrade` fail with a misleading `InFailedSqlTransaction`; also removed a `::regclass`
+  bind that SQLAlchemy's `text()` parser mis-read (now `to_regclass(:tbl)`).
+- `backend/tests/conftest.py` — autouse fixture clears the module-level login/OTP rate limiter state
+  between tests. The limiter is a process-wide singleton, so earlier tests' attempts caused later tests
+  to fail with 429 (a test-isolation defect, not a product defect); production limits are unchanged.
+- `backend/tests/test_srs_page2.py` — registration now asserts `Pending Verification` (SRS 3.1.1, the
+  behaviour set in a later pass) instead of the superseded `Draft`; error-shape assertion no longer
+  dereferences a non-existent `error.details` key.
+- `backend/tests/test_auth.py` — added `test_login_rate_limit` (10 attempts/5 min → 429) so the throttle
+  is verified rather than only suppressed in tests.
+
+### Verification (executed)
+- `python3 -m pytest backend/tests -q` → **15 passed** (repeat run: 15 passed). Previously the suite was
+  blocked by the mapper error.
+- Live API acceptance sweep against `localhost:8000` with the recovered DB:
+  wrong password → **401**; valid login → **200 + MFA challenge**; MFA step → **200 token**;
+  `/auth/me` → **200 `["INSTITUTION_ADMIN"]`**; malformed registration → **422 with field details**;
+  duplicate CRN → **409**; OTP request → **200 `dev_code`**; client OTP login → **200**;
+  client `/auth/me` → **200 `["CLIENT"]` / `client_web`** (role data required for portal routing);
+  CORS preflight **and** real POST from `http://localhost:3005` → `access-control-allow-origin` present;
+  `/health/` → **200 healthy**.
+- `portals/main` and `frontend`: `npx tsc --noEmit` → exit 0; `npx vite build` → success.
+
+### Notes / gaps
+- Flutter tests still blocked (no Flutter SDK); no Vercel deployment performed.
+- `docs/API_CONTRACT.md` documents an `{"error":{...}}` envelope, but FastAPI `HTTPException` responses
+  still return `{"detail":...}` (both frontends read `detail`). Left unchanged to avoid a breaking API
+  change; flagged as a contract cleanup item.
+- Institution status after registration is `Pending Verification` while formal document submission moves
+  it to `Submitted`; if stakeholders want a true `Draft` draft-then-submit step, that is a decision to
+  record in `docs/OPEN_DECISIONS.md`.

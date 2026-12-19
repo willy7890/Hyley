@@ -65,15 +65,17 @@ def test_registration_requires_mandatory_docs_and_fields_before_submit(client, d
     assert res.status_code == 201, res.text
     body = res.json()
     inst_id = body["id"]
-    assert body["status"] == "Draft"
+    # SRS 3.1.1: registration creates the institution in Pending Verification
+    # (docs are still uploaded and formally submitted for review below).
+    assert body["status"] == "Pending Verification"
     assert body["applicant_nin_masked"].endswith("6789")
     assert "applicant_nin" not in body
     assert "applicant_nin_hash" not in body
 
-    # submit should fail without all 3 docs
+    # submit should fail without all 3 docs (FastAPI HTTPException -> {"detail": ...})
     res = client.post(f"/api/v1/institutions/{inst_id}/submit", headers=_auth(token))
     assert res.status_code == 422
-    assert "missing_documents" in res.json()["error"]["details"]["detail"] or "missing_documents" in str(res.json())
+    assert "missing_documents" in str(res.json())
 
     # upload 3 mandatory docs
     for doc_type in ["business_licence", "nin", "certificate_of_incorporation"]:

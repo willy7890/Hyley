@@ -33,7 +33,13 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
   const token = tokenStore.get()
   if (token) headers["Authorization"] = `Bearer ${token}`
 
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers })
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${path}`, { ...options, headers })
+  } catch (err) {
+    console.error('[API] Network request failed', { path, base: API_BASE, err })
+    throw new ApiError(0, 'Unable to connect to the server. Please check your connection and try again.')
+  }
 
   if (response.status === 401 && retry && tokenStore.getRefresh()) {
     const refreshed = await fetch(`${API_BASE}/auth/refresh`, {

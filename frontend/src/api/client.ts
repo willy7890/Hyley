@@ -13,7 +13,13 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(options.headers as Record<string,string> || {}) }
   const token = tokenStore.get()
   if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+  } catch (err) {
+    console.error('[API] Network request failed', { path, base: API_BASE, err })
+    throw new Error('Unable to connect to the server. Please confirm the backend is running and try again.')
+  }
 
   if (res.status === 401 && retry && tokenStore.getRefresh()) {
     const refreshed = await fetch(`${API_BASE}/auth/refresh`, {
@@ -40,7 +46,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
       else if (Array.isArray(d)) msg = d.map((x: any) => x?.msg || x?.message || JSON.stringify(x)).join('; ')
       else msg = b?.error?.message || msg
     } catch {}
-    if (res.status === 401) { tokenStore.clear(); window.location.href = '/login' }
+    if (res.status === 401) { tokenStore.clear(); if (window.location.pathname !== '/login') window.location.href = '/login' }
     throw new Error(msg)
   }
   if (res.status === 204) return undefined as T

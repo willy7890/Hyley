@@ -71,7 +71,7 @@ function Shell() {
           <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
             <div>
-              <div className="font-semibold leading-tight">Law Suit</div>
+              <div className="font-semibold leading-tight">HYMAZON</div>
               <div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Portal</div>
             </div>
             <button className="ml-auto lg:hidden text-white/70" onClick={() => setOpen(false)}><X size={20} /></button>
@@ -129,26 +129,40 @@ function Shell() {
   )
 }
 
+const STAFF_ROLES = ['INSTITUTION_ADMIN','MANAGING_PARTNER','ASSOCIATE_ADVOCATE','LEGAL_OFFICER','RECEPTIONIST','ACCOUNTANT']
+function isStaffUser(me: Me) { return me.roles?.some(r => STAFF_ROLES.includes(r)) }
 function Protected() {
-  const { me, loading } = useAuth()
+  const { me, loading, logout } = useAuth()
+  const navigate = useNavigate()
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-[var(--background)]"><div className="text-[var(--text-secondary)]">Loading...</div></div>
   if (!me) return <Navigate to="/login" replace />
+  if (!isStaffUser(me)) return <div className="min-h-screen flex items-center justify-center bg-[var(--background)] p-6"><div className="max-w-md text-center space-y-3"><h2 className="text-xl font-semibold">Access denied</h2><p className="text-[var(--text-secondary)]">This portal is for legal official/staff accounts only.</p><button className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white" onClick={() => { logout(); navigate('/login') }}>Sign out</button></div></div>
   return <Shell />
 }
 
-export default function App() {
+export function LegalOfficialPortalAppRoutes() {
+  return (
+    <AuthProvider>
+      <Routes>
+        <Route path="/login" element={<LoginGate />} />
+        <Route path="/*" element={<Protected />} />
+      </Routes>
+    </AuthProvider>
+  )
+}
+
+export function LegalOfficialPortalApp({ basename = '/' }: { basename?: string }) {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginGate />} />
-            <Route path="/*" element={<Protected />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
+      <BrowserRouter basename={basename}>
+        <LegalOfficialPortalAppRoutes />
+      </BrowserRouter>
     </ThemeProvider>
   )
+}
+
+export default function App() {
+  return <LegalOfficialPortalApp />
 }
 
 function LoginGate() {

@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 SUPER_ADMIN = "SUPER_ADMIN"
+SYSTEM_ADMINISTRATOR = "SYSTEM_ADMINISTRATOR"
+INSTITUTION_VERIFICATION_OFFICER = "INSTITUTION_VERIFICATION_OFFICER"
+FINANCIAL_ADMINISTRATOR = "FINANCIAL_ADMINISTRATOR"
+SUBSCRIPTION_BILLING_OFFICER = "SUBSCRIPTION_BILLING_OFFICER"
+TECHNICAL_SUPPORT_OFFICER = "TECHNICAL_SUPPORT_OFFICER"
+SECURITY_ADMINISTRATOR = "SECURITY_ADMINISTRATOR"
+COMPLIANCE_AUDIT_OFFICER = "COMPLIANCE_AUDIT_OFFICER"
+CUSTOMER_RELATIONSHIP_OFFICER = "CUSTOMER_RELATIONSHIP_OFFICER"
+
+# Institution-level roles
 INSTITUTION_ADMIN = "INSTITUTION_ADMIN"
 MANAGING_PARTNER = "MANAGING_PARTNER"
 ASSOCIATE_ADVOCATE = "ASSOCIATE_ADVOCATE"
@@ -12,10 +22,24 @@ ACCOUNTANT = "ACCOUNTANT"
 CLIENT = "CLIENT"
 VISITOR = "VISITOR"
 
-ALL_ROLES = [
-    SUPER_ADMIN, INSTITUTION_ADMIN, MANAGING_PARTNER, ASSOCIATE_ADVOCATE,
-    LEGAL_OFFICER, RECEPTIONIST, ACCOUNTANT, CLIENT, VISITOR,
+SYSTEM_ADMIN_ROLES = [
+    SUPER_ADMIN,
+    SYSTEM_ADMINISTRATOR,
+    INSTITUTION_VERIFICATION_OFFICER,
+    FINANCIAL_ADMINISTRATOR,
+    SUBSCRIPTION_BILLING_OFFICER,
+    TECHNICAL_SUPPORT_OFFICER,
+    SECURITY_ADMINISTRATOR,
+    COMPLIANCE_AUDIT_OFFICER,
+    CUSTOMER_RELATIONSHIP_OFFICER,
 ]
+
+INSTITUTION_ROLES = [
+    INSTITUTION_ADMIN, MANAGING_PARTNER, ASSOCIATE_ADVOCATE,
+    LEGAL_OFFICER, RECEPTIONIST, ACCOUNTANT,
+]
+
+ALL_ROLES = SYSTEM_ADMIN_ROLES + INSTITUTION_ROLES + [CLIENT, VISITOR]
 
 # Permission catalogue
 P = {
@@ -56,7 +80,39 @@ ALL_PERMISSIONS = set(P.keys())
 STAFF_ROLES = [INSTITUTION_ADMIN, MANAGING_PARTNER, ASSOCIATE_ADVOCATE, LEGAL_OFFICER, RECEPTIONIST, ACCOUNTANT]
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
+    # SRS 8.1 system administrative roles (least-privilege defaults; Section 16 details pending)
     SUPER_ADMIN: ALL_PERMISSIONS,
+    SYSTEM_ADMINISTRATOR: {
+        "institutions.view", "institutions.manage", "institutions.verify",
+        "staff.manage", "clients.view", "cases.view",
+        "finance.view", "invoices.view", "subscriptions.view", "subscriptions.manage",
+        "support.use", "audit.view", "settings.manage", "platform.manage", "notifications.view",
+    },
+    INSTITUTION_VERIFICATION_OFFICER: {
+        "institutions.view", "institutions.verify", "notifications.view",
+    },
+    FINANCIAL_ADMINISTRATOR: {
+        "finance.view", "invoices.view", "payments.verify", "subscriptions.view",
+        "institutions.view", "notifications.view",
+    },
+    SUBSCRIPTION_BILLING_OFFICER: {
+        "subscriptions.view", "subscriptions.manage", "finance.view", "invoices.view",
+        "institutions.view", "notifications.view",
+    },
+    TECHNICAL_SUPPORT_OFFICER: {
+        "support.use", "notifications.view", "institutions.view",
+    },
+    SECURITY_ADMINISTRATOR: {
+        "audit.view", "settings.manage", "notifications.view", "institutions.view",
+    },
+    COMPLIANCE_AUDIT_OFFICER: {
+        "audit.view", "institutions.view", "notifications.view",
+    },
+    CUSTOMER_RELATIONSHIP_OFFICER: {
+        "support.use", "institutions.view", "clients.view", "notifications.view",
+    },
+
+    # Institution-level roles
     INSTITUTION_ADMIN: ALL_PERMISSIONS - {"audit.view", "settings.manage", "platform.manage"},
     MANAGING_PARTNER: {
         "institutions.view", "staff.manage", "clients.view", "clients.manage",
@@ -109,3 +165,7 @@ def permissions_for(role_codes: list[str]) -> set[str]:
 
 def has_permission(role_codes: list[str], permission: str) -> bool:
     return permission in permissions_for(role_codes)
+
+
+def is_system_admin_role(code: str) -> bool:
+    return code in SYSTEM_ADMIN_ROLES

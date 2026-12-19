@@ -22,6 +22,23 @@ from app.core.seed import seed_database
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limiters():
+    """Clear in-process login/OTP rate limiters between tests.
+
+    The limiters are module-level singletons shared by the whole app process, so
+    attempts made by one test would otherwise block the next test's login with a
+    429. Production behaviour is unchanged; only the test session is reset.
+    """
+    from app.api.v1 import auth as auth_api
+
+    auth_api._login_limiter.attempts.clear()
+    auth_api._otp_limiter.requests.clear()
+    yield
+    auth_api._login_limiter.attempts.clear()
+    auth_api._otp_limiter.requests.clear()
+
+
 @pytest.fixture()
 def engine():
     eng = create_engine(

@@ -64,7 +64,10 @@ def _load_principal(db: Session, user: User) -> tuple[list[str], list[UUID], UUI
         client_id = user.client_profile.id
         institution_ids.append(user.client_profile.institution_id)
         roles.append("CLIENT")
-    if user.is_superadmin:
+    # System admin role (SRS 8.1) - separate from institution staff roles.
+    if getattr(user, "system_admin_role_code", None):
+        roles.append(user.system_admin_role_code)
+    if user.is_superadmin and "SUPER_ADMIN" not in roles:
         roles.append("SUPER_ADMIN")
     return roles, list(dict.fromkeys(institution_ids)), client_id, staff_profiles
 
@@ -115,6 +118,18 @@ async def get_current_user(
 
 def require_permission(permission: str) -> Callable:
     def dependency(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if not current.is_superadmin and not has_permission(current.role_codes, permission):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Permission denied: {permission}")
+        return current
+    return dependency
+
+
+def require_system_permission(permission: str) -> Callable:
+    """Require permission AND a system-admin role (prevents institution-role privilege escalation)."""
+    from .permissions import SYSTEM_ADMIN_ROLES
+    def dependency(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if not current.is_superadmin and not any(r in SYSTEM_ADMIN_ROLES for r in current.role_codes):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator role required")
         if not current.is_superadmin and not has_permission(current.role_codes, permission):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Permission denied: {permission}")
         return current
@@ -188,21 +203,23 @@ def get_accessible_case(db: Session, case_id: UUID, current: CurrentUser) -> Cas
 
 def write_audit(
     db: Session,
-    current: CurrentUser,
+    current: CurrentUser | None,
     action: str,
     request: Request | None = None,
     entity_type: str | None = None,
     entity_id: UUID | None = None,
     details: dict | None = None,
     purpose_note: str | None = None,
+    status: str = "success",
 ) -> None:
     db.add(AuditLog(
-        actor_id=current.id,
-        institution_id=current.institution_ids[0] if current.institution_ids else None,
+        actor_id=current.id if current else None,
+        institution_id=current.institution_ids[0] if current and current.institution_ids else None,
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
         details=details,
         purpose_note=purpose_note,
         ip_address=get_client_ip(request) if request else None,
+        status=status,
     ))

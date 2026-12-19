@@ -45,7 +45,7 @@ export default function LegalWorkspace({ me, onLogout }: { me: Me; onLogout: () 
   const { theme, toggle } = useTheme()
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
-  const base = '/user/legal-official'
+  const base = '/legal-official'
   const logout = () => { api.post('/auth/logout').catch(() => {}); tokenStore.clear(); onLogout(); navigate('/login') }
   return (
     <AuthContext.Provider value={{ me }}>
@@ -54,7 +54,7 @@ export default function LegalWorkspace({ me, onLogout }: { me: Me; onLogout: () 
           <div className="h-full flex flex-col">
             <div className="px-5 py-5 border-b border-[var(--sidebar-border)] flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
-              <div><div className="font-semibold leading-tight">Law Suit</div><div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Workspace</div></div>
+              <div><div className="font-semibold leading-tight">HYMAZON</div><div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Workspace</div></div>
               <button className="ml-auto lg:hidden text-[var(--sidebar-text-muted)]" onClick={() => setOpen(false)}><X size={20} /></button>
             </div>
             <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -88,7 +88,7 @@ export default function LegalWorkspace({ me, onLogout }: { me: Me; onLogout: () 
               <Route path="/support" element={<SupportPage />} />
               <Route path="/signatures" element={<SignaturesPage canManage />} />
               <Route path="/settings" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/user/legal-official" replace />} />
+              <Route path="*" element={<Navigate to="/legal-official" replace />} />
             </Routes>
           </main>
         </div>

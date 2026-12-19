@@ -119,3 +119,59 @@
 | Session/device management endpoints missing | Partial | Added `/auth/sessions` list, revoke one, revoke all (no secrets) | Partially Implemented | `auth.py` |
 | Client mobile modules mostly scaffold-only | Partial/Missing | Audited and documented; no fake Flutter features added | Partial/Missing | `mobile/client_app/lib/main.dart`, Section 7 checklist |
 | Limited public access (7.1B) specs missing | Unknown | Inspected; no public endpoint added | Blocked/Pending | no public case route |
+
+## SRS 7.1 Continuation + Section 8 (8.1, 8.2) Gap Analysis (2026-12-18)
+
+| Area | Status Before | Action Taken | Status After | Evidence / Notes |
+|---|---|---|---|---|
+| 7.1 invite list/revoke management | Partial (list/create/accept/revoke existed) | Added owner/staff visibility rules, masked emails, bulk revoke, disable owner checks, acceptance state fields | Implemented (backend) | `cases.py` team-invite endpoints |
+| 7.1 institution visibility/notifications | Missing | Added institution staff notifications on access added/removed; staff can list case invites | Partially Implemented | in-app Notification records only |
+| 7.1 invite security (single-use/configurable expiry/OTP email verification/abuse protection) | Partial | Added OTP hash/expiry/attempts/token_used_at fields, migration, configurable expiry (`CASE_INVITE_EXPIRY_HOURS`), accept->OTP->verify flow, audit | Implemented (backend) | `entities.py`, migration `g3b4c5d6e7f8`, `cases.py`, `config.py` |
+| 7.1 default invitee restrictions | Missing | Enforced case-owner-only invite/manage/public-access; blocked invitee from inviting/changing case settings | Implemented (default deny) | `cases.py`; Section 16 details pending |
+| 7.1B public access controls | Missing/blocked (specs previously missing) | Implemented per-case 5 independent default-OFF switches, public token read-only endpoints, strict field filtering, disable endpoint | Implemented (backend) | `CasePublicAccess` + `public_cases_router` in `cases.py` |
+| 7.1B public meeting warning | Missing | Added meeting public-warning and start endpoints requiring acknowledgement when public meetings enabled | Implemented (backend) | `collaboration.py` |
+| 8.1 nine admin roles | Missing | Added 9 system-admin role codes and least-privilege mappings; seeded via ROLE_PERMISSIONS | Implemented (catalog) | `permissions.py`, `seed.py` |
+| 8.1 system/institution separation | Partial | Added `require_system_permission`, system-role checks for verification/suspend/restore/dashboard/role change, blocked system-role assignment in normal user create | Implemented (backend) | `deps.py`, `admin.py`, `institutions.py` |
+| 8.1 strong auth for role changes | Missing | Added password reauth + OTP role-change request/confirm endpoints with audit metadata | Implemented (backend) | `admin.py`, `OtpCode` reuse |
+| 8.2 dashboard metrics | Partial | Extended `/admin/dashboard` with institutions by status, users, clients, cases, subscriptions, revenue, system health, alerts; real DB counts; revenue confirmed-only | Implemented (backend+UI) | `admin.py`, `frontend/src/pages/Dashboard.tsx` |
+| 8.2 user approvals suspend/restore | Missing | Added suspend/restore endpoints with audit/notifications and UI actions; preserved verification workflow | Implemented | `institutions.py`, `frontend/src/pages/Verification.tsx` |
+| Pending / not implemented | - | - | Pending | Full Section 16 permission matrix; email/SMS OTP/invite delivery; public-access link expiry UX/spec (none specified); mobile/web UI for team/public access; real storage/notification health probes. |
+
+## SRS 8.2 Remaining / 8.3 / 8.4 / 9 (2026-12-18)
+
+| Area | Status Before | Action Taken | Status After | Evidence / Notes |
+|---|---|---|---|---|
+| S9 plan values/limits | Partial (wrong limits/prices) | Updated seed + DEFAULT_LIMITS to SRS 9 supplied values (TZS prices; officials/clients limits; Enterprise custom/unlimited); enforce_limit supports custom/unlimited | Implemented (backend) | `seed.py`, `finance.py` |
+| Subscription plan admin management | Missing | Added plan create/patch endpoints, audited, system-gated | Partially Implemented | `finance.py` |
+| Financial classification | Partial | Preserved institution_funds ledger; dashboard revenue excludes pending/failed and uses confirmed payments only | Implemented (rule) | `finance.py`, `admin.py` |
+| Refund workflow | Missing | Added refund request (5 Mon-Fri working-day window, holiday calendar dependency documented), institution decision, reversal authorization requiring institution approval | Partially Implemented | `finance.py` |
+| Disbursement workflow | Missing | Added disbursement request/review/settle endpoints with approval/reference checks and audit | Partially Implemented | `finance.py` |
+| Exceptional privileged access (8.3) | Missing | Added ExceptionalCaseAccessGrant model/migration/endpoints (purpose required, audited, metadata scope only) | Partially Implemented | `entities.py`, migration `h4c5d6e7f8g9`, `admin.py` |
+| Performance/backup/notification/settings/secrets full modules | Missing/blocked | Documented gaps; no fake statuses/integrations added | Blocked/Partial | repo inspection |
+
+## SRS 9 (Complete) / Section 10 (2026-12-18)
+
+| Area | Status Before | Action Taken | Status After | Evidence / Notes |
+|---|---|---|---|---|
+| Plan feature matrix enforcement | Partial (signatures only) | Added centralized PLAN_FEATURE_MATRIX/STORAGE_LIMIT_BYTES and enforce_feature/chat/eoffice storage/read-only checks | Implemented (backend) | `finance.py`, `collaboration.py`, `admin.py` |
+| Invoice reissue entitlement | Missing | Enforced `invoice_reissue` on reissue endpoint | Implemented | `finance.py` |
+| Chat internal/external entitlement | Missing | Enforced chat mode by plan and message context | Implemented (heuristic) | `collaboration.py` |
+| eOffice storage limits | Missing | Enforced upload-time storage limit for library/eoffice/record categories | Implemented | `finance.py`, `collaboration.py` |
+| Grace period/read-only | Missing | Added 10-day grace/read-only state and writable enforcement in limit/feature gates | Implemented (gated paths) | `finance.py` |
+| Subscription history | Risky (single row updated) | Change plan marks old row not current and inserts new row; added `is_current` | Partially Implemented | `finance.py`, `entities.py`, migration `i5d6e7f8g9h0` |
+| CRN uniqueness scope | Incorrect (global unique) | Changed to composite unique (institution_id, case_number) model + migration best-effort | Implemented (code/migration) | `entities.py`, migration |
+| Full data-model audit (31 entities) | Partial | Audited existing models; no duplicates added; gaps documented | Partially Implemented | entities/migrations/docs |
+| Pending | - | - | Pending | gateway-verified paid-plan activation, concurrency locks, full endpoint read-only hardening, holiday calendar, full identity-match tests, DB append-only constraints. |
+
+## Verification / Test Health — 2026-12-19 pass
+
+| Gap | SRS Ref | Status Before | Action Taken | Status After | Evidence |
+|---|---|---|---|---|---|
+| Backend untestable: SQLAlchemy mapper failure on `Document.signature_requests` (two FK paths) turned every request into 500 | Cross-cutting (2.2/5.x) | Blocking | Declared `foreign_keys="SignatureRequest.document_id"` on the relationship | Resolved | `models/entities.py`; login now returns 401/200 instead of 500 |
+| Database schema behind code (DB at initial revision; missing `users.system_admin_role_code` and SRS page 2–12 objects) | All | Blocking | Applied Alembic chain `9248ace0362f → j6e7f8g9h0i1` | Resolved | `alembic current` → head; `/health/` healthy |
+| Migration `i5d6e7f8g9h0` failed on PostgreSQL: dropped non-existent constraints abort the transaction and were swallowed by `except: pass` | 10.1/10.3 | Blocking | Existence-checked constraint drops (`pg_constraint`/inspector); `to_regclass()` instead of `::regclass` | Resolved | `alembic upgrade` completes to head |
+| Local PostgreSQL unavailable (stale `postmaster.pid`) — no end-to-end auth testing possible | 4.1 | Blocking | Verified no postmaster owned the data dir, removed stale pid, restarted on port 5434 | Resolved | `/health/` → `{"status":"healthy"}` |
+| Test suite blocked / order-dependent failures caused by process-wide login+OTP rate limiter leaking between tests | 4.1 | Blocking | Autouse fixture clears limiter state per test (production limits unchanged); added `test_login_rate_limit` | Resolved | `pytest backend/tests -q` → **15 passed** (stable across runs) |
+| Stale test expectation: registration asserted `Draft` although SRS 3.1.1 pass set `Pending Verification` | 3.1.1 | Divergent | Test aligned to implemented/documented behaviour; error-shape assertion no longer dereferences a missing key | Resolved | `tests/test_srs_page2.py` |
+| `docs/API_CONTRACT.md` documents `{"error":{...}}` but FastAPI `HTTPException` returns `{"detail":...}` (both frontends read `detail`) | API contract | Open (documented) | Not changed to avoid a breaking API change; flagged for a deliberate contract decision | Open | `main.py` exception handlers, `portals/shared/src/api/client.ts` |
+| Institution status after registration is `Pending Verification` (no true `Draft` draft-then-submit step) | 3.1.1/3.1.3 | Open | Behaviour kept; recorded for stakeholder decision | Open | `institutions.py` register/submit; `docs/OPEN_DECISIONS.md` |

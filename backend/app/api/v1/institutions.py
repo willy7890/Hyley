@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import CurrentUser, get_current_user, institution_scope, require_permission, write_audit
+from app.core.deps import CurrentUser, get_current_user, institution_scope, require_permission, require_system_permission, write_audit
 from app.core.security import get_password_hash
 from app.models.entities import (
     DocumentSubmissionVersion, Institution, InstitutionDocument, Notification, Role, SecurityEvent, Staff, User,
@@ -443,7 +443,7 @@ def verify_document(
     payload: VerificationAction,
     request: Request,
     db: Session = Depends(get_db),
-    current: CurrentUser = Depends(require_permission("institutions.verify")),
+    current: CurrentUser = Depends(require_system_permission("institutions.verify")),
 ):
     doc = db.query(InstitutionDocument).filter(InstitutionDocument.id == document_id).first()
     if not doc:

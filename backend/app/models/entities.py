@@ -59,6 +59,7 @@ class User(Base):
     full_name = Column(String(255), nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     is_superadmin = Column(Boolean, default=False, nullable=False)
+    system_admin_role_code = Column(String(60), nullable=True, index=True)  # SRS 8.1 system admin role
     mfa_secret = Column(String(255), nullable=True)
     pin_hash = Column(String(255), nullable=True)
     crn = Column(String(50), unique=True, nullable=True, index=True)  # client reference number
@@ -252,7 +253,7 @@ class Case(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
     client_id = Column(UUID(as_uuid=True), ForeignKey("clients.id"), nullable=True, index=True)
-    case_number = Column(String(50), unique=True, nullable=False, index=True)
+    case_number = Column(String(50), nullable=False, index=True)  # unique within institution (SRS 10.3)
     title = Column(String(500), nullable=False)
     description = Column(String, nullable=True)
     parties = Column(JSON, nullable=True)  # [{name, role, contact}]
@@ -274,6 +275,8 @@ class Case(Base):
     invoices = relationship("Invoice", back_populates="case", cascade="all, delete-orphan")
     meetings = relationship("Meeting", back_populates="case", cascade="all, delete-orphan")
     followers = relationship("User", secondary=case_followers)
+
+    __table_args__ = (UniqueConstraint("institution_id", "case_number", name="uq_case_institution_case_number"),)
 
 
 class CaseAssignment(Base):
@@ -389,7 +392,17 @@ class Refund(Base):
     payment_id = Column(UUID(as_uuid=True), ForeignKey("payments.id", ondelete="CASCADE"), nullable=False, index=True)
     amount = Column(Numeric(14, 2), nullable=False)
     reason = Column(String(255), nullable=False)
-    status = Column(String(20), nullable=False, default="Pending")
+    status = Column(String(30), nullable=False, default="Pending")  # Pending|Eligible|RejectedWindow|InstitutionApproved|InstitutionRejected|Reversed|Failed
+    requested_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    requested_at = Column(DateTime(timezone=True), nullable=True)
+    eligibility_result = Column(String(30), nullable=True)
+    institution_decision = Column(String(30), nullable=True)
+    institution_decided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    institution_decided_at = Column(DateTime(timezone=True), nullable=True)
+    admin_decision = Column(String(30), nullable=True)
+    admin_decided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    admin_decided_at = Column(DateTime(timezone=True), nullable=True)
+    gateway_reference = Column(String(255), nullable=True)
     processed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     processed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -417,7 +430,13 @@ class DisbursementRequest(Base):
     bank_account_id = Column(UUID(as_uuid=True), ForeignKey("bank_accounts.id"), nullable=True)
     amount = Column(Numeric(14, 2), nullable=False)
     reason = Column(String, nullable=False)
-    status = Column(String(20), nullable=False, default="Pending")
+    supporting_document_ids = Column(JSON, nullable=True)
+    status = Column(String(30), nullable=False, default="Pending")  # Pending|UnderReview|Approved|Rejected|Settled
+    reviewed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    account_approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    account_approved_at = Column(DateTime(timezone=True), nullable=True)
+    settlement_reference = Column(String(255), nullable=True)
     processed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     processed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -445,13 +464,14 @@ class InstitutionSubscription(Base):
     __tablename__ = "institution_subscriptions"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
     plan_id = Column(UUID(as_uuid=True), ForeignKey("subscription_plans.id"), nullable=False, index=True)
     status = Column(String(20), nullable=False, default="Active")
     current_period_start = Column(DateTime(timezone=True), nullable=False)
     current_period_end = Column(DateTime(timezone=True), nullable=False)
     custom_limits = Column(JSON, nullable=True)
     cancel_at_period_end = Column(Boolean, default=False, nullable=False)
+    is_current = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     institution = relationship("Institution", back_populates="subscription")
@@ -494,7 +514,14 @@ class Document(Base):
     institution = relationship("Institution", back_populates="documents")
     case = relationship("Case", back_populates="documents")
     uploader = relationship("User")
-    signature_requests = relationship("SignatureRequest", back_populates="document", cascade="all, delete-orphan")
+    # SignatureRequest has two FK paths to documents (document_id and
+    # copied_from_document_id); only document_id owns this relationship.
+    signature_requests = relationship(
+        "SignatureRequest",
+        foreign_keys="SignatureRequest.document_id",
+        back_populates="document",
+        cascade="all, delete-orphan",
+    )
 
 
 class SignatureRequest(Base):
@@ -694,9 +721,26 @@ class NotificationDelivery(Base):
     status = Column(String(20), nullable=False, default="Pending")
     provider_response = Column(JSON, nullable=True)
     sent_at = Column(DateTime(timezone=True), nullable=True)
+    retry_count = Column(Integer, default=0, nullable=False)
+    last_error = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     notification = relationship("Notification", back_populates="deliveries")
+
+
+class NotificationPreference(Base):
+    """Per-user notification channel preferences (SRS 12.1)."""
+    __tablename__ = "notification_preferences"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    category = Column(String(60), nullable=False)  # case_updates|chat_messages|meeting_reminders|invoice_updates|account_updates|...
+    channel = Column(String(20), nullable=False)   # in_app|email|sms
+    enabled = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "category", "channel", name="uq_notification_pref_user_cat_channel"),)
 
 
 class SupportTicket(Base):
@@ -741,6 +785,7 @@ class AuditLog(Base):
     details = Column(JSON, nullable=True)
     purpose_note = Column(String, nullable=True)
     ip_address = Column(String(45), nullable=True)
+    status = Column(String(20), nullable=False, default="success")  # success|failure
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
 
@@ -791,6 +836,23 @@ class CaseAccessInvitation(Base):
     token_used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
+
+
+class ExceptionalCaseAccessGrant(Base):
+    """SRS 8.3: exceptional, audited, time-bounded access to privileged case content."""
+    __tablename__ = "exceptional_case_access_grants"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    institution_id = Column(UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_id = Column(UUID(as_uuid=True), ForeignKey("cases.id", ondelete="CASCADE"), nullable=True, index=True)
+    admin_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    granted_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    purpose = Column(String, nullable=False)
+    permission_code = Column(String(80), nullable=False, default="case.privileged_metadata")
+    scope = Column(String(50), nullable=False, default="metadata")  # metadata only by default
+    status = Column(String(20), nullable=False, default="Approved")  # Approved|Revoked|Expired
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class CasePublicAccess(Base):

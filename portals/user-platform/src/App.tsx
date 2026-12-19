@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Scale, ArrowRight, ShieldCheck, Users, Briefcase, Clock, FileText, MessageSquare, CheckCircle2, Moon, Sun, Building2, UserCircle2 } from 'lucide-react'
 import { ThemeProvider, useTheme } from '@shared/lib/theme'
 import { api, tokenStore } from '@shared/api/client'
+import { useFeedback, friendlyError } from '@shared/lib/feedback'
 import LegalWorkspace from './workspaces/legal/App'
 import ClientWorkspace from './workspaces/client/App'
 
@@ -31,7 +32,7 @@ function TopNav() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div>
-          <div><div className="font-semibold text-[var(--text-main)] leading-tight">Law Suit</div><div className="text-xs text-[var(--text-secondary)]">SIBARY Innovation &amp; Technology</div></div>
+          <div><div className="font-semibold text-[var(--text-main)] leading-tight">HYMAZON CHARTER</div><div className="text-xs text-[var(--text-secondary)]">SIBARY Innovation &amp; Technology</div></div>
         </Link>
         <div className="flex items-center gap-2 sm:gap-3">
           <Link to="/login" className="px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-main)]">Sign in</Link>
@@ -137,37 +138,86 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
   const [tab, setTab] = useState<'staff' | 'client'>('staff')
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('')
   const [crn, setCrn] = useState(''); const [otp, setOtp] = useState(''); const [pin, setPin] = useState(''); const [otpSent, setOtpSent] = useState(false)
-  const [error, setError] = useState(''); const [msg, setMsg] = useState(''); const [loading, setLoading] = useState(false)
+  // Staff accounts must complete a second factor (SRS 11.1) before tokens are issued.
+  const [stage, setStage] = useState<'credentials' | 'mfa'>('credentials')
+  const [mfaOtp, setMfaOtp] = useState(''); const [mfaFieldError, setMfaFieldError] = useState('')
+  const [challenge, setChallenge] = useState<{ hint: string | null; devCode?: string }>({ hint: null })
+  const fb = useFeedback('Signing you in...')
+  const { submitting } = fb
   const navigate = useNavigate()
 
+  /** Called only after the backend has issued a valid session. */
   const finish = async () => {
+    if (!tokenStore.get()) {
+      fb.error('The server did not return a session. Please try again.', 'Sign in failed')
+      return false
+    }
     const me = await api.get<Me>('/auth/me')
-    if (isAdminOnly(me)) { tokenStore.clear(); setError('This is the User Platform. System Administrators must sign in through the Admin Platform.'); return false }
-    onSuccess(me)
-    navigate(isClient(me) ? '/user/client' : '/user/legal-official')
+    if (isAdminOnly(me)) {
+      tokenStore.clear()
+      fb.error('This is the User Platform. System Administrators must sign in through the Admin Platform.', 'Unauthorized account')
+      return false
+    }
+    fb.success('Login successful!', 'Welcome back. Redirecting you to your workspace...')
+    const target = isClient(me) ? '/client' : '/legal-official'
+    // Keep the confirmation visible, then hand off to the authorized workspace.
+    setTimeout(() => { onSuccess(me); navigate(target) }, 1000)
     return true
   }
 
+  /** Stores tokens only when the backend actually returned them. */
+  const completeLogin = async (data: { access_token?: string; refresh_token?: string }, fallback: string) => {
+    if (!data?.access_token) {
+      fb.error(fallback, 'Sign in failed')
+      return false
+    }
+    tokenStore.set(data.access_token, data.refresh_token)
+    return finish()
+  }
+
   const staffLogin = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setError('')
+    e.preventDefault()
+    if (!fb.start('Signing you in...')) return
     try {
       const data = await api.post<any>('/auth/login', { email, password, platform: 'legal_web' })
-      tokenStore.set(data.access_token, data.refresh_token)
-      await finish()
-    } catch (err: any) { setError(err.message) } finally { setLoading(false) }
+      if (data?.mfa_required) {
+        setChallenge({ hint: data.destination_hint ?? null, devCode: data.dev_code })
+        setMfaOtp(''); setMfaFieldError(''); setStage('mfa')
+        fb.reset()
+        return
+      }
+      await completeLogin(data, 'The server returned an incomplete response. Please try again.')
+    } catch (err: any) { fb.error(friendlyError(err, 'Invalid email or password. Please try again.'), 'Sign in failed') }
   }
+
+  const mfaLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const code = mfaOtp.trim()
+    if (!/^\d{6}$/.test(code)) { setMfaFieldError('Enter the 6-digit code.'); return }
+    setMfaFieldError('')
+    if (!fb.start('Verifying code...')) return
+    try {
+      const data = await api.post<any>('/auth/login/mfa', { email, password, otp: code, platform: 'legal_web' })
+      await completeLogin(data, 'The verification code is invalid or has expired. Please try again.')
+    } catch (err: any) { fb.error(friendlyError(err, 'The verification code is invalid or has expired.'), 'Verification failed') }
+  }
+
   const requestOtp = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setError(''); setMsg('')
-    try { const r = await api.post<any>('/auth/otp/request', { destination: crn, purpose: 'login' }); setMsg(r.dev_code ? `OTP sent. Development code: ${r.dev_code}` : 'OTP sent to your registered contact.'); setOtpSent(true) }
-    catch (err: any) { setError(err.message) } finally { setLoading(false) }
+    e.preventDefault()
+    if (!fb.start('Sending secure code...')) return
+    try {
+      const r = await api.post<any>('/auth/otp/request', { destination: crn, purpose: 'login' })
+      fb.success('Code sent', r.dev_code ? `A one-time code has been sent to your registered contact. Development code: ${r.dev_code}` : 'A one-time code has been sent to your registered contact.')
+      setOtpSent(true)
+    } catch (err: any) { fb.error(friendlyError(err, 'We could not send a code. Please check your CRN and try again.'), 'Request failed') }
   }
   const clientLogin = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setError('')
+    e.preventDefault()
+    if (!fb.start('Verifying your code...')) return
     try {
       const data = await api.post<any>('/auth/client/login', { crn, otp, pin: pin || undefined, platform: 'client_web' })
-      tokenStore.set(data.access_token, data.refresh_token)
-      await finish()
-    } catch (err: any) { setError(err.message) } finally { setLoading(false) }
+      await completeLogin(data, 'The server returned an incomplete response. Please try again.')
+    } catch (err: any) { fb.error(friendlyError(err, 'Invalid or expired code. Please try again.'), 'Verification failed') }
   }
 
   return (
@@ -182,7 +232,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
         <div className="relative">
           <Link to="/" className="inline-flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] flex items-center justify-center shadow-sm text-white"><Scale size={24} /></div>
-            <div><div className="font-bold text-xl tracking-tight text-[var(--text-main)]">Law Suit</div><div className="text-xs text-[var(--text-secondary)] tracking-[0.18em] uppercase">Digital Justice Platform</div></div>
+            <div><div className="font-bold text-xl tracking-tight text-[var(--text-main)]">HYMAZON CHARTER</div><div className="text-xs text-[var(--text-secondary)] tracking-[0.18em] uppercase">Digital Justice Platform</div></div>
           </Link>
         </div>
         <div className="relative max-w-xl">
@@ -206,7 +256,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
       {/* Form side */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
-          <Link to="/" className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">Law Suit</span></Link>
+          <Link to="/" className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">HYMAZON CHARTER</span></Link>
           <div className="surface-card p-7 sm:p-8">
           <div className="mb-7">
             <p className="text-[var(--primary)] font-semibold text-xs tracking-[0.2em] uppercase mb-2">Welcome back</p>
@@ -217,13 +267,31 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
             <button onClick={() => setTab('staff')} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${tab==='staff'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Legal Official</button>
             <button onClick={() => setTab('client')} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${tab==='client'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Client (CRN)</button>
           </div>
-          {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-sm">{error}</div>}
-          {msg && <div className="mb-4 rounded-xl border border-[var(--green-tint-strong)] bg-[var(--green-tint)] text-[var(--green-deep)] px-4 py-3 text-sm">{msg}</div>}
-          {tab === 'staff' ? (
+          <div className="mb-4">{fb.NoticeBox}</div>
+          {stage === 'mfa' ? (
+            <form onSubmit={mfaLogin} className="space-y-5">
+              <div>
+                <label className="form-label" htmlFor="mfa-code">Verification code</label>
+                <input id="mfa-code" className="form-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={mfaOtp}
+                  onChange={e => { setMfaOtp(e.target.value.replace(/\D/g, '')); if (mfaFieldError) setMfaFieldError('') }}
+                  placeholder="6-digit code" aria-invalid={!!mfaFieldError} required autoFocus />
+                {mfaFieldError && <p className="text-xs text-red-600 mt-1.5" role="alert">{mfaFieldError}</p>}
+                <p className="text-xs text-[var(--text-secondary)] -mt-1">Enter the code sent to {challenge.hint || 'your registered contact'}.</p>
+                {challenge.devCode && (
+                  <p className="text-xs rounded-xl border border-[var(--border)] bg-[var(--muted)] px-3 py-2 mt-1">
+                    Development mode — your code is <span className="font-semibold">{challenge.devCode}</span>
+                  </p>
+                )}
+              </div>
+              <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and continue'}</button>
+              <button type="button" onClick={() => { setStage('credentials'); setMfaOtp(''); setMfaFieldError(''); fb.reset() }}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-sm font-semibold text-[var(--text-main)] hover:bg-[var(--muted)] transition">Back to sign in</button>
+            </form>
+          ) : tab === 'staff' ? (
             <form onSubmit={staffLogin} className="space-y-5">
               <div><label className="form-label">Email address</label><input className="form-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@institution.co.tz" required /></div>
               <div><label className="form-label">Password</label><input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" required /></div>
-              <button disabled={loading} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{loading ? 'Signing in...' : 'Sign in securely'}</button>
+              <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Signing you in...' : 'Sign in securely'}</button>
               <div className="flex justify-between text-sm pt-1"><Link to="/forgot-password" className="text-[var(--primary)] font-medium hover:underline">Forgot password?</Link><Link to="/register" className="text-[var(--primary)] font-medium hover:underline">Register institution</Link></div>
             </form>
           ) : (
@@ -231,14 +299,14 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
               <form onSubmit={requestOtp} className="space-y-5">
                 <div><label className="form-label">Client CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} placeholder="CRN provided by your institution" required /></div>
                 <p className="text-xs text-[var(--text-secondary)] -mt-2">We will send a one-time code to your registered contact.</p>
-                <button disabled={loading} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{loading ? 'Sending OTP...' : 'Send secure code'}</button>
+                <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Sending secure code...' : 'Send secure code'}</button>
               </form>
             ) : (
               <form onSubmit={clientLogin} className="space-y-5">
                 <div><label className="form-label">CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} required /></div>
                 <div><label className="form-label">OTP code</label><input className="form-input" value={otp} onChange={e => setOtp(e.target.value)} placeholder="Enter the 6-digit code" required /></div>
                 <div><label className="form-label">PIN (optional)</label><input className="form-input" type="password" value={pin} onChange={e => setPin(e.target.value)} placeholder="Your PIN if set" /></div>
-                <button disabled={loading} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{loading ? 'Verifying...' : 'Verify & sign in'}</button>
+                <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and sign in'}</button>
                 <button type="button" onClick={() => setOtpSent(false)} className="text-sm text-[var(--primary)] font-medium hover:underline">Use a different CRN</button>
               </form>
             )
@@ -253,38 +321,94 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
 
 function Register() {
   const [form, setForm] = useState({ name: '', crn: '', email: '', phone: '', address: '', password: '', confirm: '' })
-  const [error, setError] = useState(''); const [ok, setOk] = useState(''); const [loading, setLoading] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const fb = useFeedback('Creating your account...')
+
+  const validate = () => {
+    const errs: Record<string, string> = {}
+    if (!form.name.trim()) errs.name = 'Institution name is required.'
+    if (!form.crn.trim()) errs.crn = 'Institution CRN / registration number is required.'
+    if (!form.email.trim()) errs.email = 'Official email is required.'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'Enter a valid email address.'
+    if (form.password.length < 8) errs.password = 'Password must be at least 8 characters.'
+    if (form.confirm !== form.password) errs.confirm = 'Passwords do not match.'
+    setFieldErrors(errs)
+    return Object.keys(errs).length === 0
+  }
+
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); setError(''); setOk('')
-    if (form.password !== form.confirm) { setError('Passwords do not match.'); return }
-    setLoading(true)
+    e.preventDefault()
+    if (!validate()) return
+    if (!fb.start('Creating your account...')) return
     try {
       const { confirm: _confirm, ...payload } = form
       await api.post('/institutions/register', { ...payload, admin_password: form.password })
-      setOk(`Registration submitted. Your institution is pending verification. After approval, sign in with ${form.email} and the password you just set.`)
+      // Backend confirmed creation -> account is submitted, pending verification.
+      fb.success('Registration received', 'Your institution registration has been created and is awaiting System Administrator approval. You will be able to sign in after approval.')
       setForm({ name: '', crn: '', email: '', phone: '', address: '', password: '', confirm: '' })
-    } catch (err: any) { setError(err.message) } finally { setLoading(false) }
+      setFieldErrors({})
+    } catch (err: any) {
+      fb.error(friendlyError(err, 'We could not create the account. Please review your details and try again.'), 'Registration failed')
+    }
   }
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm({ ...form, [k]: e.target.value })
+    if (fieldErrors[k]) setFieldErrors({ ...fieldErrors, [k]: '' })
+  }
+  const err = (k: string) => fieldErrors[k] ? <p className="text-xs text-red-600 mt-1.5" role="alert">{fieldErrors[k]}</p> : null
+
   return (
     <div className="min-h-screen app-bg">
       <TopNav />
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        <h1 className="text-3xl font-bold text-[var(--text-main)]">Register as a Legal Official</h1>
-        <p className="text-[var(--text-secondary)] mt-2 mb-8">Register your institution. Operational access is enabled after System Administrator approval.</p>
-        {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-sm">{error}</div>}
-        {ok && <div className="mb-4 rounded-lg border border-[var(--green-tint-strong)] bg-[var(--green-tint)] text-[var(--green-deep)] px-4 py-3 text-sm">{ok}</div>}
-        <form onSubmit={submit} className="surface-card p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="md:col-span-2"><label className="form-label">Institution name</label><input className="form-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required /></div>
-          <div><label className="form-label">Institution CRN / Registration No.</label><input className="form-input" value={form.crn} onChange={e => setForm({ ...form, crn: e.target.value })} required /></div>
-          <div><label className="form-label">Official email</label><input className="form-input" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required /></div>
-          <div><label className="form-label">Phone</label><input className="form-input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
-          <div className="md:col-span-2"><label className="form-label">Address</label><input className="form-input" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} /></div>
-          <div><label className="form-label">Administrator password</label><input className="form-input" type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} minLength={8} required /></div>
-          <div><label className="form-label">Confirm password</label><input className="form-input" type="password" value={form.confirm} onChange={e => setForm({ ...form, confirm: e.target.value })} minLength={8} required /></div>
-          <div className="md:col-span-2 rounded-lg bg-[var(--muted)] p-4 text-sm text-[var(--text-secondary)]">
+        <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[var(--primary)] mb-3">Legal Official registration</p>
+        <h1 className="text-3xl font-bold text-[var(--text-main)]">Create your institution account</h1>
+        <p className="text-[var(--text-secondary)] mt-2 mb-6">Register your legal institution. Operational access is enabled after System Administrator approval.</p>
+        <div className="mb-5">{fb.NoticeBox}</div>
+        <form onSubmit={submit} noValidate className="surface-card p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <label className="form-label" htmlFor="reg-name">Institution name</label>
+            <input id="reg-name" className="form-input" value={form.name} onChange={set('name')} aria-invalid={!!fieldErrors.name} required />
+            {err('name')}
+          </div>
+          <div>
+            <label className="form-label" htmlFor="reg-crn">Institution CRN / Registration No.</label>
+            <input id="reg-crn" className="form-input" value={form.crn} onChange={set('crn')} aria-invalid={!!fieldErrors.crn} required />
+            {err('crn')}
+          </div>
+          <div>
+            <label className="form-label" htmlFor="reg-email">Official email</label>
+            <input id="reg-email" className="form-input" type="email" autoComplete="email" value={form.email} onChange={set('email')} aria-invalid={!!fieldErrors.email} required />
+            {err('email')}
+          </div>
+          <div>
+            <label className="form-label" htmlFor="reg-phone">Phone</label>
+            <input id="reg-phone" className="form-input" type="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="reg-address">Address</label>
+            <input id="reg-address" className="form-input" value={form.address} onChange={set('address')} />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="reg-password">Administrator password</label>
+            <input id="reg-password" className="form-input" type="password" autoComplete="new-password" value={form.password} onChange={set('password')} aria-invalid={!!fieldErrors.password} required />
+            {err('password')}
+          </div>
+          <div>
+            <label className="form-label" htmlFor="reg-confirm">Confirm password</label>
+            <input id="reg-confirm" className="form-input" type="password" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} aria-invalid={!!fieldErrors.confirm} required />
+            {err('confirm')}
+          </div>
+          <div className="md:col-span-2 rounded-xl bg-[var(--muted)] p-4 text-sm text-[var(--text-secondary)] leading-relaxed">
             The password above becomes the institution administrator's sign-in password (minimum 8 characters). Required verification documents: Business Licence, NIN identification, Certificate of Incorporation/Registration. The System Administrator reviews and approves institutions before operational use.
           </div>
-          <div className="md:col-span-2 flex gap-3"><button disabled={loading} className="rounded-lg bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? 'Submitting...' : 'Submit registration'}</button><Link to="/login" className="px-5 py-2.5 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-main)]">Back to sign in</Link></div>
+          <div className="md:col-span-2 flex flex-col sm:flex-row gap-3 sm:items-center">
+            <button type="submit" disabled={fb.submitting} className="rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-6 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">
+              {fb.submitting ? 'Creating your account...' : 'Create account'}
+            </button>
+            <Link to="/login" className="px-5 py-3 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-main)] text-center">Back to sign in</Link>
+          </div>
         </form>
       </div>
     </div>
@@ -292,46 +416,79 @@ function Register() {
 }
 
 function ForgotPassword() {
-  const [destination, setDestination] = useState(''); const [msg, setMsg] = useState(''); const [error, setError] = useState(''); const [loading, setLoading] = useState(false)
+  const [destination, setDestination] = useState('')
+  const [fieldError, setFieldError] = useState('')
+  const fb = useFeedback('Sending...')
+
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setError(''); setMsg('')
-    try { const r = await api.post<any>('/auth/otp/request', { destination, purpose: 'recovery' }); setMsg(r.dev_code ? `Recovery OTP generated (dev): ${r.dev_code}. Contact support/admin to complete password reset.` : 'If the account exists, a recovery code has been sent. Contact support if you need assistance.') }
-    catch (err: any) { setError(err.message) } finally { setLoading(false) }
+    e.preventDefault()
+    if (!destination.trim()) { setFieldError('Enter your registered email address or phone number.'); return }
+    setFieldError('')
+    if (!fb.start('Sending secure code...')) return
+    try {
+      const r = await api.post<any>('/auth/otp/request', { destination, purpose: 'recovery' })
+      fb.success('Recovery code sent', r.dev_code
+        ? `If an account exists, a recovery code has been sent. Development code: ${r.dev_code}. Contact support to complete password reset.`
+        : 'If an account exists, a recovery code has been sent. Contact support if you need assistance.')
+    } catch (err: any) {
+      fb.error(friendlyError(err, 'We could not send a recovery code. Please try again.'), 'Request failed')
+    }
   }
+
   return (
     <div className="min-h-screen app-bg">
       <TopNav />
       <div className="max-w-md mx-auto px-4 sm:px-6 py-16">
+        <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[var(--primary)] mb-3">Account recovery</p>
         <h1 className="text-3xl font-bold text-[var(--text-main)]">Password recovery</h1>
-        <p className="text-[var(--text-secondary)] mt-2 mb-8">Request a recovery OTP for your account.</p>
-        {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-sm">{error}</div>}
-        {msg && <div className="mb-4 rounded-lg border border-[var(--green-tint-strong)] bg-[var(--green-tint)] text-[var(--green-deep)] px-4 py-3 text-sm">{msg}</div>}
-        <form onSubmit={submit} className="surface-card p-6 space-y-4">
-          <div><label className="form-label">Email or phone</label><input className="form-input" value={destination} onChange={e => setDestination(e.target.value)} required /></div>
-          <button disabled={loading} className="w-full rounded-lg bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? 'Sending...' : 'Send recovery code'}</button>
-          <Link to="/login" className="block text-sm text-[var(--primary)] hover:underline">Back to sign in</Link>
+        <p className="text-[var(--text-secondary)] mt-2 mb-6">Request a recovery code for your account.</p>
+        <div className="mb-5">{fb.NoticeBox}</div>
+        <form onSubmit={submit} noValidate className="surface-card p-6 space-y-4">
+          <div>
+            <label className="form-label" htmlFor="recovery-destination">Email or phone</label>
+            <input id="recovery-destination" className="form-input" value={destination} onChange={e => { setDestination(e.target.value); setFieldError('') }} aria-invalid={!!fieldError} required />
+            {fieldError && <p className="text-xs text-red-600 mt-1.5" role="alert">{fieldError}</p>}
+          </div>
+          <button type="submit" disabled={fb.submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">
+            {fb.submitting ? 'Sending secure code...' : 'Send recovery code'}
+          </button>
+          <Link to="/login" className="block text-sm text-[var(--primary)] hover:underline text-center">Back to sign in</Link>
         </form>
       </div>
     </div>
   )
 }
 
-export default function App() {
+function UserPlatformInner() {
   const { me, setMe, loading, logout } = useMe()
   if (loading) return <div className="min-h-screen flex items-center justify-center app-bg text-[var(--text-secondary)]">Loading...</div>
   return (
+    <Routes>
+      <Route path="/" element={me ? <Navigate to={isClient(me) ? '/client' : isStaff(me) ? '/legal-official' : '/'} replace /> : <Landing />} />
+      <Route path="/login" element={me ? <Navigate to={isClient(me) ? '/client' : '/legal-official'} replace /> : <Login onSuccess={(m) => setMe(m)} />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/legal-official/*" element={me && isStaff(me) ? <LegalWorkspace me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
+      <Route path="/client/*" element={me && isClient(me) ? <ClientWorkspace me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
+
+export function UserPlatformAppRoutes() {
+  return <UserPlatformInner />
+}
+
+export function UserPlatformApp({ basename = '/' }: { basename?: string }) {
+  return (
     <ThemeProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={me ? <Navigate to={isClient(me) ? '/user/client' : isStaff(me) ? '/user/legal-official' : '/'} replace /> : <Landing />} />
-          <Route path="/login" element={me ? <Navigate to={isClient(me) ? '/user/client' : '/user/legal-official'} replace /> : <Login onSuccess={(m) => setMe(m)} />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/user/legal-official/*" element={me && isStaff(me) ? <LegalWorkspace me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
-          <Route path="/user/client/*" element={me && isClient(me) ? <ClientWorkspace me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+      <BrowserRouter basename={basename}>
+        <UserPlatformInner />
       </BrowserRouter>
     </ThemeProvider>
   )
+}
+
+export default function App() {
+  return <UserPlatformApp />
 }

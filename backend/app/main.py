@@ -40,29 +40,49 @@ app.middleware("http")(security_headers_middleware)
 
 # CORS configuration
 if ENVIRONMENT == "development":
+    ALLOWED_ORIGINS = [
+        "http://localhost:3000", "http://127.0.0.1:3000",  # Admin web
+        "http://localhost:3001", "http://127.0.0.1:3001",  # Legal official web
+        "http://localhost:3002", "http://127.0.0.1:3002",  # Client web
+        "http://localhost:3003", "http://127.0.0.1:3003",  # User platform (legal + client workspaces)
+        "http://localhost:3005", "http://127.0.0.1:3005",  # Consolidated main app
+        "http://localhost:5173", "http://127.0.0.1:5173",  # Vite default
+    ]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:3000", "http://127.0.0.1:3000",  # Admin web
-            "http://localhost:3001", "http://127.0.0.1:3001",  # Legal official web
-            "http://localhost:3002", "http://127.0.0.1:3002",  # Client web
-            "http://localhost:3003", "http://127.0.0.1:3003",  # User platform (legal + client workspaces)
-            "http://localhost:5173", "http://127.0.0.1:5173",  # Vite default
-        ],
+        allow_origins=ALLOWED_ORIGINS,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 else:
     # Production CORS - restricted origins
+    ALLOWED_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "").split(",") if o]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=os.getenv("CORS_ORIGINS", "").split(","),
+        allow_origins=ALLOWED_ORIGINS,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
         expose_headers=["X-Request-ID"],
     )
+
+
+def _cors_fallback_headers(request: Request) -> dict:
+    """CORS headers for responses produced *outside* CORSMiddleware.
+
+    Unhandled ``Exception`` responses are built by Starlette's outermost
+    ServerErrorMiddleware, so CORSMiddleware never sees them. Without these
+    headers the browser reports a CORS error instead of the real failure.
+    """
+    origin = request.headers.get("origin")
+    if origin and origin in ALLOWED_ORIGINS:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+        }
+    return {}
 
 # Trusted host middleware
 if ENVIRONMENT == "production":
@@ -103,6 +123,7 @@ async def generic_exception_handler(request: Request, exc: Exception):
     )
     return JSONResponse(
         status_code=500,
+        headers=_cors_fallback_headers(request),
         content={
             "error": {
                 "code": "ERR_0007",
@@ -118,9 +139,22 @@ async def generic_exception_handler(request: Request, exc: Exception):
 # Health check endpoint
 @app.get("/health/", include_in_schema=False)
 async def health_check():
-    """Health check for load balancers and monitoring."""
+    """Health check for load balancers and monitoring. Reports actual DB check."""
+    from sqlalchemy import text as sa_text
+    from .core.database import SessionLocal
+    db_status = "ok"
+    try:
+        db = SessionLocal()
+        try:
+            db.execute(sa_text("SELECT 1"))
+        finally:
+            db.close()
+    except Exception:
+        db_status = "error"
+    overall = "healthy" if db_status == "ok" else "degraded"
     return {
-        "status": "healthy",
+        "status": overall,
+        "checks": {"database": db_status},
         "timestamp": datetime.utcnow().isoformat(),
         "environment": ENVIRONMENT,
     }

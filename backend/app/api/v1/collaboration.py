@@ -18,9 +18,10 @@ from app.core.deps import (
     CurrentUser, can_access_case, get_accessible_case, get_current_user,
     institution_scope, require_approved_institution, require_permission, write_audit,
 )
+from app.api.v1.finance import enforce_feature, enforce_chat_mode, enforce_eoffice_storage, enforce_subscription_writable
 from app.models.entities import (
-    CalendarEvent, Case, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
-    Notification,
+    CalendarEvent, Case, CasePublicAccess, ChatMessage, ChatThread, Document, Meeting, MeetingParticipant,
+    Notification, NotificationPreference,
 )
 from app.schemas import ChatMessageCreate, MeetingCreate, NotificationOut, Page
 
@@ -105,6 +106,8 @@ async def upload_document(
     path = STORAGE_DIR / key
     path.write_bytes(content)
     checksum = hashlib.sha256(content).hexdigest()
+    if category in {"library", "eoffice", "record"}:
+        enforce_eoffice_storage(db, institution_id, len(content))
 
     doc = Document(
         institution_id=institution_id,
@@ -169,12 +172,16 @@ def send_message(
         thread_id = thread.id
         if case and thread.case_id and thread.case_id != case.id:
             raise HTTPException(status_code=403, detail="Thread/case mismatch")
+        is_external = bool(current.is_client) or payload.visibility == "published"
+        enforce_chat_mode(db, thread.institution_id, is_external=is_external)
     else:
         institution_id = case.institution_id if case else (current.institution_ids[0] if current.institution_ids else None)
         if not institution_id:
             raise HTTPException(status_code=400, detail="No institution context")
         if not current.is_superadmin and institution_id not in current.institution_ids:
             raise HTTPException(status_code=403, detail="Cross-institution access denied")
+        is_external = bool(current.is_client) or payload.visibility == "published"
+        enforce_chat_mode(db, institution_id, is_external=is_external)
         thread = ChatThread(
             institution_id=institution_id,
             case_id=payload.case_id,
@@ -266,8 +273,12 @@ def create_meeting(
     current: CurrentUser = Depends(require_permission("meetings.manage")),
 ):
     require_approved_institution(db, current)
+    institution_id = current.institution_ids[0] if current.institution_ids else None
     if payload.case_id:
-        get_accessible_case(db, payload.case_id, current)
+        case = get_accessible_case(db, payload.case_id, current)
+        institution_id = case.institution_id
+    if institution_id:
+        enforce_feature(db, institution_id, "meetings")
     # Institution-wide conflict detection (SRS/SDD meeting rules).
     conflict = db.query(Meeting).filter(
         Meeting.institution_id == current.institution_ids[0],
@@ -304,6 +315,59 @@ def list_meetings(
     if not current.is_superadmin:
         query = query.filter(Meeting.institution_id.in_(current.institution_ids))
     return query.order_by(Meeting.starts_at.asc()).limit(200).all()
+
+
+@router.get("/meetings/{meeting_id}/public-warning")
+def meeting_public_warning(
+    meeting_id: UUID,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("meetings.manage")),
+):
+    meeting = db.query(Meeting).filter(Meeting.id == meeting_id).first()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    if not current.is_superadmin and meeting.institution_id not in current.institution_ids:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    access = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == meeting.case_id).first() if meeting.case_id else None
+    enabled = bool(access and access.meetings_enabled)
+    return {
+        "meeting_id": meeting.id,
+        "case_id": meeting.case_id,
+        "public_participation_enabled": enabled,
+        "warning": "This meeting is open to public participants." if enabled else None,
+    }
+
+
+@router.post("/meetings/{meeting_id}/start")
+def start_meeting(
+    meeting_id: UUID,
+    payload: dict | None = None,
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("meetings.manage")),
+):
+    """Start an online meeting. Enforces public-participation warning (SRS 7.1B)."""
+    meeting = db.query(Meeting).filter(Meeting.id == meeting_id).first()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    if not current.is_superadmin and meeting.institution_id not in current.institution_ids:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    access = db.query(CasePublicAccess).filter(CasePublicAccess.case_id == meeting.case_id).first() if meeting.case_id else None
+    public_enabled = bool(access and access.meetings_enabled)
+    ack = bool((payload or {}).get("ack_public_warning"))
+    if public_enabled and not ack:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PUBLIC_MEETING_WARNING_ACK_REQUIRED",
+                "message": "This meeting is open to public participants. Acknowledge the warning before starting.",
+                "public_participation_enabled": True,
+            },
+        )
+    write_audit(db, current, "MEETING_STARTED", request, "meeting", meeting.id,
+                details={"public_participation_enabled": public_enabled, "ack_public_warning": ack})
+    db.commit()
+    return {"id": meeting.id, "started": True, "public_participation_enabled": public_enabled}
 
 
 @router.get("/calendar")
@@ -370,6 +434,26 @@ def list_notifications(
     ).order_by(Notification.created_at.desc()).limit(100).all()
 
 
+@router.get("/notifications/unread-count")
+def notifications_unread_count(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("notifications.view")),
+):
+    count = db.query(Notification).filter(Notification.user_id == current.id, Notification.is_read == False).count()  # noqa: E712
+    return {"unread_count": count}
+
+
+@router.post("/notifications/read-all", status_code=204)
+@router.patch("/notifications/read-all", status_code=204)
+def notifications_read_all(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    db.query(Notification).filter(Notification.user_id == current.id, Notification.is_read == False).update({"is_read": True})  # noqa: E712
+    db.commit()
+    return None
+
+
 @router.post("/notifications/{notification_id}/read", status_code=204)
 def mark_read(
     notification_id: UUID,
@@ -384,3 +468,54 @@ def mark_read(
     notification.is_read = True
     db.commit()
     return None
+
+# --------------------------------------------------------------------------- #
+# Notification preferences (SRS 12.1)
+# --------------------------------------------------------------------------- #
+
+from app.services.notifications import PREFERENCE_CATEGORIES, MANDATORY_CATEGORIES
+
+@router.get("/notification-preferences")
+def get_notification_preferences(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    rows = db.query(NotificationPreference).filter(NotificationPreference.user_id == current.id).all()
+    existing = {(r.category, r.channel): r.enabled for r in rows}
+    # Return defaults for known categories/channels
+    out = []
+    for category in sorted(PREFERENCE_CATEGORIES | MANDATORY_CATEGORIES):
+        for channel in ["in_app", "email", "sms"]:
+            enabled = existing.get((category, channel), True)
+            if category in MANDATORY_CATEGORIES:
+                enabled = True
+            out.append({"category": category, "channel": channel, "enabled": enabled, "mandatory": category in MANDATORY_CATEGORIES})
+    return out
+
+
+@router.put("/notification-preferences")
+def put_notification_preferences(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
+    items = payload.get("preferences") or []
+    if not isinstance(items, list):
+        raise HTTPException(status_code=422, detail="preferences list is required")
+    updated = 0
+    for item in items[:200]:
+        category = (item.get("category") or "").strip()
+        channel = (item.get("channel") or "").strip()
+        enabled = bool(item.get("enabled", True))
+        if category not in PREFERENCE_CATEGORIES and category not in MANDATORY_CATEGORIES:
+            continue
+        if channel not in {"in_app", "email", "sms"}:
+            continue
+        if category in MANDATORY_CATEGORIES:
+            enabled = True  # cannot disable security/account-critical
+        row = db.query(NotificationPreference).filter(
+            NotificationPreference.user_id == current.id,
+            NotificationPreference.category == category,
+            NotificationPreference.channel == channel,
+        ).first()
+        if row:
+            row.enabled = enabled
+        else:
+            db.add(NotificationPreference(user_id=current.id, category=category, channel=channel, enabled=enabled))
+        updated += 1
+    write_audit(db, current, "NOTIFICATION_PREFERENCES_UPDATED", request, "notification_preference", current.id, details={"updated": updated})
+    db.commit()
+    return {"status": "ok", "updated": updated}
