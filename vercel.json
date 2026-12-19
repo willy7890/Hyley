@@ -1,55 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "client": {
-      "root": "portals/client",
-      "framework": "vite"
-    },
-    "legal-official": {
-      "root": "portals/legal-official",
-      "framework": "vite"
-    },
-    "main": {
-      "root": "portals/main",
-      "framework": "vite"
-    },
-    "user-platform": {
-      "root": "portals/user-platform",
-      "framework": "vite"
-    }
-  },
-  "bindings": [
-    {
-      "type": "service",
-      "service": "main",
-      "format": "url",
-      "env": "MAIN_SERVICE_URL"
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/client/(.*)",
-      "destination": {
-        "service": "client"
-      }
-    },
-    {
-      "source": "/legal-official/(.*)",
-      "destination": {
-        "service": "legal-official"
-      }
-    },
-    {
-      "source": "/user-platform/(.*)",
-      "destination": {
-        "service": "user-platform"
-      }
-    },
-    {
-      "source": "/(.*)",
-      "destination": {
-        "service": "main"
-      }
-    }
-  ]
+  "buildCommand": "npm run build",
+  "devCommand": "npm run dev",
+  "framework": "vite",
+  "root": "portals/main",
+  "postBuildCommand": "echo 'Build complete — portals/main deployed'"
 }
