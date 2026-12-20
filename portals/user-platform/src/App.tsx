@@ -142,6 +142,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
   const [stage, setStage] = useState<'credentials' | 'mfa'>('credentials')
   const [mfaOtp, setMfaOtp] = useState(''); const [mfaFieldError, setMfaFieldError] = useState('')
   const [challenge, setChallenge] = useState<{ hint: string | null; devCode?: string }>({ hint: null })
+  const [showPw, setShowPw] = useState(false)
   const fb = useFeedback('Signing you in...')
   const { submitting } = fb
   const navigate = useNavigate()
@@ -290,9 +291,16 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
           ) : tab === 'staff' ? (
             <form onSubmit={staffLogin} className="space-y-5">
               <div><label className="form-label">Email address</label><input className="form-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@institution.co.tz" required /></div>
-              <div><label className="form-label">Password</label><input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" required /></div>
+              <div>
+                <label className="form-label">Password</label>
+                <div className="relative">
+                  <input className="form-input pr-16" type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" required />
+                  <button type="button" onClick={() => setShowPw(v=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--primary)]">{showPw ? 'Hide' : 'Show'}</button>
+                </div>
+              </div>
               <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Signing you in...' : 'Sign in securely'}</button>
               <div className="flex justify-between text-sm pt-1"><Link to="/forgot-password" className="text-[var(--primary)] font-medium hover:underline">Forgot password?</Link><Link to="/register" className="text-[var(--primary)] font-medium hover:underline">Register institution</Link></div>
+              <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">Legal official or staff member? Your institution administrator creates your account. Contact your institution for access.</p>
             </form>
           ) : (
             !otpSent ? (
@@ -300,6 +308,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
                 <div><label className="form-label">Client CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} placeholder="CRN provided by your institution" required /></div>
                 <p className="text-xs text-[var(--text-secondary)] -mt-2">We will send a one-time code to your registered contact.</p>
                 <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Sending secure code...' : 'Send secure code'}</button>
+                <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">New client? Your legal institution creates your account and provides your CRN. Contact your institution for access.</p>
               </form>
             ) : (
               <form onSubmit={clientLogin} className="space-y-5">
@@ -323,6 +332,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
 function Register() {
   const [form, setForm] = useState({ name: '', crn: '', email: '', phone: '', address: '', password: '', confirm: '' })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [showPw, setShowPw] = useState(false)
   const fb = useFeedback('Creating your account...')
 
   const validate = () => {
@@ -393,12 +403,15 @@ function Register() {
           </div>
           <div>
             <label className="form-label" htmlFor="reg-password">Administrator password</label>
-            <input id="reg-password" className="form-input" type="password" autoComplete="new-password" value={form.password} onChange={set('password')} aria-invalid={!!fieldErrors.password} required />
+            <div className="relative">
+              <input id="reg-password" className="form-input pr-16" type={showPw ? 'text' : 'password'} autoComplete="new-password" value={form.password} onChange={set('password')} aria-invalid={!!fieldErrors.password} required />
+              <button type="button" onClick={() => setShowPw(v=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--primary)]">{showPw ? 'Hide' : 'Show'}</button>
+            </div>
             {err('password')}
           </div>
           <div>
             <label className="form-label" htmlFor="reg-confirm">Confirm password</label>
-            <input id="reg-confirm" className="form-input" type="password" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} aria-invalid={!!fieldErrors.confirm} required />
+            <input id="reg-confirm" className="form-input pr-16" type={showPw ? 'text' : 'password'} autoComplete="new-password" value={form.confirm} onChange={set('confirm')} aria-invalid={!!fieldErrors.confirm} required />
             {err('confirm')}
           </div>
           <div className="md:col-span-2 rounded-xl bg-[var(--muted)] p-4 text-sm text-[var(--text-secondary)] leading-relaxed">
