@@ -261,15 +261,6 @@ function PortalSelectionPage() {
           ))}
         </div>
 
-        <div className="mt-8 pt-5 border-t border-[#DCE7DD] flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <p className="text-sm font-semibold text-[#415246]">System Administrator</p>
-            <p className="text-xs text-[#5F6F61] mt-1">Restricted access for authorized platform administrators.</p>
-          </div>
-          <a href="/login" className="inline-flex items-center gap-2 text-sm font-semibold text-[#526458] border border-[#D7E2D8] bg-white/70 rounded-lg px-4 py-2.5 hover:bg-white">
-            System Administration →
-          </a>
-        </div>
       </main>
       <footer className="max-w-6xl mx-auto w-full px-6 py-6 text-xs text-[#6E7C70] flex justify-between gap-4 flex-wrap">
         <span>© {new Date().getFullYear()} Hyley. Secure legal technology platform.</span>
@@ -320,8 +311,9 @@ export default function App() {
       <ThemeProvider>
         <Routes>
           <Route path="/" element={<PortalSelectionPage />} />
+          <Route path="/admin" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />
           <Route path="/login" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />
-          <Route path="/*" element={me ? <ProtectedAdmin me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
+          <Route path="/*" element={me ? <ProtectedAdmin me={me} onLogout={logout} /> : <Navigate to="/admin" replace />} />
         </Routes>
       </ThemeProvider>
     </Router>
