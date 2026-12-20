@@ -16,7 +16,7 @@ import {
 import ThemeToggle from "./ThemeToggle"
 
 const NAV_ITEMS = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/institutions", label: "Institutions", icon: Building2, end: false },
   { to: "/verification", label: "Verification", icon: ShieldCheck, end: false },
   { to: "/users", label: "Users", icon: Users, end: false },
@@ -48,7 +48,7 @@ export default function Sidebar() {
       >
         {/* Brand */}
         <div className="flex items-center justify-between px-5 py-6">
-          <Link to="/" onClick={() => setOpen(false)} className="flex items-center gap-2.5">
+          <Link to="/dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2.5">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary shadow-sm">
               <Scale className="h-5 w-5 text-white" />
             </span>
