@@ -1,9 +1,13 @@
 import os
 import sys
 import logging
+from pathlib import Path
 
-# Add the backend directory to the path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Add the backend directory to the path so `app.*` imports resolve when Alembic
+# is executed from the backend/ working directory (the Render deployment CWD).
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
 # Configure basic logging
 logging.basicConfig(level=logging.INFO)
@@ -22,20 +26,33 @@ config = context.config
 # Only configure if we have a config file name
 if config.config_file_name is not None:
     try:
+        from logging.config import fileConfig
+
         fileConfig(config.config_file_name)
     except Exception:
-        # If fileConfig fails, set up simple logging
+        # If fileConfig fails, keep basic logging.
         pass
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-from app.core.database import Base
-target_metadata = Base.metadata
 
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
+def _normalize_database_url(url: str) -> str:
+    """Normalize Render/Heroku-style postgres URLs for SQLAlchemy + psycopg2."""
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+# Prefer the runtime DATABASE_URL so deployed environments (e.g. Render) migrate
+# the actual application database, not the local default from alembic.ini.
+database_url = os.getenv("DATABASE_URL")
+if database_url:
+    config.set_main_option("sqlalchemy.url", _normalize_database_url(database_url))
+
+# add your model's MetaData object here for 'autogenerate' support.
+# Import the model package so every table is registered on Base.metadata.
+from app.core.database import Base  # noqa: E402
+import app.models  # noqa: F401,E402  (registers all models)
+
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
@@ -56,6 +73,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        compare_type=True,
     )
 
     with context.begin_transaction():
@@ -77,7 +95,9 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
         )
 
         with context.begin_transaction():

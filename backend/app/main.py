@@ -164,18 +164,55 @@ async def health_check():
 app.include_router(api_router)
 
 
+def _run_database_migrations() -> None:
+    """Apply Alembic migrations to the configured database.
+
+    Runs before seeding so required tables exist. Uses the application's
+    DATABASE_URL (via migrations/env.py) rather than alembic.ini defaults.
+    """
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_ini = backend_dir / "alembic.ini"
+    if not alembic_ini.exists():
+        raise RuntimeError(f"Alembic config not found at {alembic_ini}")
+
+    cfg = Config(str(alembic_ini))
+    # Ensure script location resolves regardless of process CWD.
+    cfg.set_main_option("script_location", str(backend_dir / "migrations"))
+    # env.py overrides sqlalchemy.url from DATABASE_URL when present.
+    command.upgrade(cfg, "head")
+
+
 @app.on_event("startup")
-def seed_reference_data() -> None:
-    """Seed roles, permissions and subscription plans once the DB is reachable."""
+def initialize_database() -> None:
+    """Apply migrations, then seed reference data.
+
+    Startup fails loudly on migration/seed errors so broken deployments do not
+    appear healthy. Tests manage their own isolated schema and seed data.
+    """
+    if ENVIRONMENT == "test":
+        logger.info("Test environment: skipping startup migrations/seed")
+        return
+
     from .core.database import SessionLocal
     from .core.seed import seed_database
+
+    logger.info("Applying database migrations...")
+    _run_database_migrations()
+    logger.info("Database migrations applied")
 
     db = SessionLocal()
     try:
         seed_database(db)
         logger.info("Reference data seeded (roles, permissions, plans)")
-    except Exception as exc:  # pragma: no cover - logged, never hides a real API error
-        logger.warning(f"Seed skipped (database unavailable?): {exc}")
+    except Exception:
+        logger.exception("Reference data seeding failed")
+        db.rollback()
+        raise
     finally:
         db.close()
 
