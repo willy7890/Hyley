@@ -101,24 +101,6 @@ function WelcomePage() {
           })}
         </section>
 
-        <section className="welcome-admin" aria-label="System administration">
-          <div className="welcome-admin-inner">
-            <div className="welcome-admin-copy">
-              <span className="welcome-admin-icon"><Shield size={18} strokeWidth={1.8} /></span>
-              <div>
-                <p className="welcome-admin-label">System Administrator</p>
-                <p className="welcome-admin-desc">Restricted access for authorized platform administrators.</p>
-              </div>
-            </div>
-            <a className="welcome-admin-link" href={(import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3000' : '/admin/login')}>
-              System Administration
-              <ArrowRight size={14} />
-            </a>
-          </div>
-          <p className="welcome-admin-note">
-            Administrator access is protected by authentication and role-based authorization.
-          </p>
-        </section>
       </main>
 
       <footer className="welcome-footer">
