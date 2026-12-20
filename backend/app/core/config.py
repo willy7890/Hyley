@@ -23,8 +23,17 @@ ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))
 
+def _normalize_database_url(url: str) -> str:
+    """Normalize Render/Heroku-style postgres URLs for SQLAlchemy + psycopg2."""
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://"):]
+    return url
+
+
 # Database
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/court")
+DATABASE_URL = _normalize_database_url(
+    os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/court")
+)
 
 # Redis
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
