@@ -308,6 +308,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
                 <div><label className="form-label">PIN (optional)</label><input className="form-input" type="password" value={pin} onChange={e => setPin(e.target.value)} placeholder="Your PIN if set" /></div>
                 <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and sign in'}</button>
                 <button type="button" onClick={() => setOtpSent(false)} className="text-sm text-[var(--primary)] font-medium hover:underline">Use a different CRN</button>
+                <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">New client? Your legal institution creates your account and provides your CRN. Contact your institution for access.</p>
               </form>
             )
           )}

@@ -113,7 +113,11 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
             </form>
           </div>
 
-          <div className="mt-6 flex items-start gap-3 text-xs text-[var(--text-secondary)] leading-relaxed">
+          <div className="mt-6 space-y-3 text-sm">
+            <p className="text-[var(--text-secondary)]">New institution? <a className="text-[var(--primary)] font-semibold hover:underline" href="/user-platform/register">Register your institution</a></p>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">Legal officials/staff: your institution administrator creates your account. Contact your administrator for access.</p>
+          </div>
+          <div className="mt-4 flex items-start gap-3 text-xs text-[var(--text-secondary)] leading-relaxed">
             <ShieldCheck size={16} className="text-[var(--primary)] mt-0.5 shrink-0" />
             <p>Authorized personnel only. Access is role-based and activity is recorded for accountability.</p>
           </div>
