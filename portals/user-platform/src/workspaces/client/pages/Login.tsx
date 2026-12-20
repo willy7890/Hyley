@@ -33,7 +33,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
   return (
     <div className="min-h-screen bg-[var(--background)] flex">
       <div className="hidden lg:flex lg:w-1/2 bg-[var(--sidebar-bg)] text-white p-12 flex-col justify-between">
-        <div className="flex items-center gap-3"><div className="w-11 h-11 rounded-xl bg-[var(--primary)] flex items-center justify-center"><Scale size={22} /></div><div><div className="font-semibold text-lg">Law Suit</div><div className="text-sm text-white/60">Client Portal</div></div></div>
+        <div className="flex items-center gap-3"><div className="w-11 h-11 rounded-xl bg-[var(--primary)] flex items-center justify-center"><Scale size={22} /></div><div><div className="font-semibold text-lg">Hyley</div><div className="text-sm text-white/60">Client Portal</div></div></div>
         <div>
           <p className="text-[var(--accent-foreground)] font-semibold text-sm tracking-wide uppercase mb-3">For ordinary clients</p>
           <h1 className="text-4xl font-bold leading-tight mb-4">Follow your case clearly and securely.</h1>
@@ -43,7 +43,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
       </div>
       <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
-          <div className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">Law Suit</span></div>
+          <div className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">Hyley</span></div>
           <h2 className="text-2xl font-bold text-[var(--text-main)]">Sign in with your CRN</h2>
           <p className="text-[var(--text-secondary)] mt-2 mb-8">Use the Case/Client Reference Number provided by your institution.</p>
           {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-sm">{error}</div>}

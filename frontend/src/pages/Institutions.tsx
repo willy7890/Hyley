@@ -97,7 +97,7 @@ export default function Institutions() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="form-input"
-                  placeholder="e.g. SIBARY Legal Chambers"
+                  placeholder="e.g. Hyley Legal Chambers"
                   required
                 />
               </div>

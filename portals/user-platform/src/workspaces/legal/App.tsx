@@ -54,7 +54,7 @@ export default function LegalWorkspace({ me, onLogout }: { me: Me; onLogout: () 
           <div className="h-full flex flex-col">
             <div className="px-5 py-5 border-b border-[var(--sidebar-border)] flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
-              <div><div className="font-semibold leading-tight">HYMAZON</div><div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Workspace</div></div>
+              <div><div className="font-semibold leading-tight">Hyley</div><div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Workspace</div></div>
               <button className="ml-auto lg:hidden text-[var(--sidebar-text-muted)]" onClick={() => setOpen(false)}><X size={20} /></button>
             </div>
             <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -67,7 +67,7 @@ export default function LegalWorkspace({ me, onLogout }: { me: Me; onLogout: () 
         <div className="flex-1 min-w-0 flex flex-col">
           <header className="sticky top-0 z-20 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] px-4 sm:px-6 py-3 flex items-center gap-3">
             <button className="lg:hidden p-2 rounded-lg hover:bg-[var(--muted)]" onClick={() => setOpen(true)}><Menu size={20} /></button>
-            <div className="flex-1 text-sm text-[var(--text-secondary)]">SIBARY Innovation &amp; Technology Company Ltd.</div>
+            <div className="flex-1 text-sm text-[var(--text-secondary)]">Hyley</div>
             <button onClick={toggle} className="p-2 rounded-lg hover:bg-[var(--muted)] text-[var(--text-secondary)]">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
             <button onClick={logout} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--muted)]"><LogOut size={16} /> <span className="hidden sm:inline">Sign out</span></button>
           </header>

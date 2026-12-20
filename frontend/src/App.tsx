@@ -102,7 +102,7 @@ function Login({ onDone }: { onDone: () => void }) {
             <span className="font-bold text-lg">H</span>
           </div>
           <div>
-            <div className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-main)' }}>HYMAZON CHARTER</div>
+            <div className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-main)' }}>Hyley</div>
             <div className="text-xs tracking-[0.18em] uppercase text-muted-foreground">System Administration</div>
           </div>
         </div>
@@ -129,14 +129,14 @@ function Login({ onDone }: { onDone: () => void }) {
             ))}
           </div>
         </div>
-        <div className="relative text-sm text-muted-foreground">SIBARY Innovation &amp; Technology Company Ltd.</div>
+        <div className="relative text-sm text-muted-foreground">Hyley</div>
       </section>
 
       <section className="flex items-center justify-center p-6 sm:p-10 lg:p-12">
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white" style={{ backgroundColor: 'var(--primary)' }}><span className="font-bold">H</span></div>
-            <div><div className="font-semibold" style={{ color: 'var(--text-main)' }}>HYMAZON CHARTER</div><div className="text-xs text-muted-foreground">Admin Portal</div></div>
+            <div><div className="font-semibold" style={{ color: 'var(--text-main)' }}>Hyley</div><div className="text-xs text-muted-foreground">Admin Portal</div></div>
           </div>
 
           <div className="mb-8">

@@ -29,8 +29,8 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-[var(--primary)] flex items-center justify-center"><Scale size={22} /></div>
           <div>
-            <div className="font-semibold text-lg">Law Suit</div>
-            <div className="text-sm text-white/60">SIBARY Innovation &amp; Technology Company Ltd.</div>
+            <div className="font-semibold text-lg">Hyley</div>
+            <div className="text-sm text-white/60">Hyley</div>
           </div>
         </div>
         <div>
@@ -44,7 +44,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div>
-            <span className="font-semibold text-lg">Law Suit</span>
+            <span className="font-semibold text-lg">Hyley</span>
           </div>
           <h2 className="text-2xl font-bold text-[var(--text-main)]">Sign in to your institution</h2>
           <p className="text-[var(--text-secondary)] mt-2 mb-8">Use your staff account to access the Legal Official Portal.</p>
