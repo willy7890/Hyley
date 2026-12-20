@@ -58,7 +58,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         <div className="relative flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm"><Scale size={22} /></div>
           <div>
-            <div className="text-xl font-bold tracking-tight text-[var(--text-main)]">HYMAZON CHARTER</div>
+            <div className="text-xl font-bold tracking-tight text-[var(--text-main)]">Hyley</div>
             <div className="text-xs tracking-[0.18em] uppercase text-[var(--text-secondary)]">Client Portal</div>
           </div>
         </div>
@@ -85,7 +85,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         </div>
 
         <div className="relative text-sm text-[var(--text-secondary)]">
-          SIBARY Innovation & Technology Company Ltd.
+          Hyley
         </div>
       </section>
 
@@ -93,7 +93,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center"><Scale size={20} /></div>
-            <div><div className="font-semibold">HYMAZON CHARTER</div><div className="text-xs text-[var(--text-secondary)]">Client Portal</div></div>
+            <div><div className="font-semibold">Hyley</div><div className="text-xs text-[var(--text-secondary)]">Client Portal</div></div>
           </div>
 
           <div className="mb-6">

@@ -55,7 +55,7 @@ function Shell() {
         <div className="h-full flex flex-col">
           <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
-            <div><div className="font-semibold leading-tight">HYMAZON</div><div className="text-xs text-[var(--sidebar-text-muted)]">Client Portal</div></div>
+            <div><div className="font-semibold leading-tight">Hyley</div><div className="text-xs text-[var(--sidebar-text-muted)]">Client Portal</div></div>
             <button className="ml-auto lg:hidden text-white/70" onClick={() => setOpen(false)}><X size={20} /></button>
           </div>
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">

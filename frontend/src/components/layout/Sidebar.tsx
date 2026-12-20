@@ -53,7 +53,7 @@ export default function Sidebar() {
               <Scale className="h-5 w-5 text-white" />
             </span>
             <div className="leading-tight">
-              <span className="block text-sm font-bold tracking-tight">Court Platform</span>
+              <span className="block text-sm font-bold tracking-tight">Hyley</span>
               <span className="block text-[10px] uppercase tracking-widest text-sidebar-muted">
                 Admin Portal
               </span>
@@ -118,7 +118,7 @@ export default function Sidebar() {
               </span>
               <div className="leading-tight">
                 <span className="block text-xs font-semibold text-sidebar-text">System Admin</span>
-                <span className="block text-[10px] text-sidebar-muted">SIBARY LTD.</span>
+                <span className="block text-[10px] text-sidebar-muted">Hyley</span>
               </div>
             </div>
             <ThemeToggle compact />
@@ -138,7 +138,7 @@ export default function Sidebar() {
         >
           <Menu className="h-5 w-5" />
         </button>
-        <span className="text-sm font-bold text-foreground">Court Platform</span>
+        <span className="text-sm font-bold text-foreground">Hyley</span>
       </div>
     </>
   )

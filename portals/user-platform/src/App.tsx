@@ -32,7 +32,7 @@ function TopNav() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div>
-          <div><div className="font-semibold text-[var(--text-main)] leading-tight">HYMAZON CHARTER</div><div className="text-xs text-[var(--text-secondary)]">SIBARY Innovation &amp; Technology</div></div>
+          <div><div className="font-semibold text-[var(--text-main)] leading-tight">Hyley</div><div className="text-xs text-[var(--text-secondary)]">Hyley</div></div>
         </Link>
         <div className="flex items-center gap-2 sm:gap-3">
           <Link to="/login" className="px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-main)]">Sign in</Link>
@@ -62,7 +62,7 @@ function Landing() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-24 grid lg:grid-cols-2 gap-12 items-center relative">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/80 px-4 py-1.5 text-xs font-semibold tracking-wide uppercase mb-5 text-[var(--primary)] shadow-sm">
-              <Scale size={13} /> Online Law Maker Office
+              <Scale size={13} /> Hyley
             </div>
             <h1 className="text-4xl sm:text-5xl xl:text-6xl font-bold tracking-tight text-[var(--text-main)] leading-[1.08]">A national-standard workspace for <span className="text-[var(--primary)]">modern justice.</span></h1>
             <p className="mt-6 text-lg text-[var(--text-secondary)] max-w-xl leading-relaxed">Manage cases, clients, documents, invoices, meetings, and communication in one secure platform — built for Legal Officials and the Clients they serve.</p>
@@ -128,7 +128,7 @@ function Landing() {
         </div>
       </section>
       <footer className="border-t border-[var(--border)] py-8 text-center text-sm text-[var(--text-secondary)] bg-[var(--card)]/50">
-        © {new Date().getFullYear()} SIBARY Innovation &amp; Technology Company Ltd. All rights reserved.
+        © {new Date().getFullYear()} Hyley All rights reserved.
       </footer>
     </div>
   )
@@ -232,7 +232,7 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
         <div className="relative">
           <Link to="/" className="inline-flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] flex items-center justify-center shadow-sm text-white"><Scale size={24} /></div>
-            <div><div className="font-bold text-xl tracking-tight text-[var(--text-main)]">HYMAZON CHARTER</div><div className="text-xs text-[var(--text-secondary)] tracking-[0.18em] uppercase">Digital Justice Platform</div></div>
+            <div><div className="font-bold text-xl tracking-tight text-[var(--text-main)]">Hyley</div><div className="text-xs text-[var(--text-secondary)] tracking-[0.18em] uppercase">Digital Justice Platform</div></div>
           </Link>
         </div>
         <div className="relative max-w-xl">
@@ -248,15 +248,15 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
           </div>
         </div>
         <div className="relative flex items-center justify-between text-sm text-[var(--text-secondary)]">
-          <span>SIBARY Innovation &amp; Technology Company Ltd.</span>
-          <span className="hidden xl:inline">Online Law Maker Office</span>
+          <span>Hyley</span>
+          <span className="hidden xl:inline">Hyley</span>
         </div>
       </div>
 
       {/* Form side */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
-          <Link to="/" className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">HYMAZON CHARTER</span></Link>
+          <Link to="/" className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">Hyley</span></Link>
           <div className="surface-card p-7 sm:p-8">
           <div className="mb-7">
             <p className="text-[var(--primary)] font-semibold text-xs tracking-[0.2em] uppercase mb-2">Welcome back</p>

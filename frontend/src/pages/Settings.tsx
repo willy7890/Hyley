@@ -80,7 +80,7 @@ export default function Settings() {
             <h3 className="mb-1 font-semibold">System information</h3>
             <p className="page-subtitle mb-5">About this deployment.</p>
             <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-muted-foreground">Application</span><span className="font-medium">SIBARY Court Platform</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Application</span><span className="font-medium">Hyley</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Portal</span><span className="font-medium">Administrator</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">API</span><span className="font-medium">/api/v1</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Session started</span><span className="font-medium">{formatDate((me.data as any)?.created_at)}</span></div>
