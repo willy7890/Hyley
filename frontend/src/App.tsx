@@ -228,6 +228,81 @@ function TopBar({ me, onLogout }: { me: Me | null; onLogout: () => void }) {
   )
 }
 
+function PortalSelectionPage() {
+  const portals = [
+    { title: 'Client Portal', desc: 'For individuals and organizations seeking legal services and tracking their legal matters.', href: (import.meta as any).env?.VITE_CLIENT_PORTAL_URL || '/client/login', action: 'Continue to Client Portal' },
+    { title: 'Institution Portal', desc: 'For registered law firms and legal institutions managing their legal operations.', href: (import.meta as any).env?.VITE_INSTITUTION_PORTAL_URL || '/institution/login', action: 'Continue to Institution Portal' },
+    { title: 'Legal Official Portal', desc: 'For legal professionals and authorized staff managing cases, clients and legal operations.', href: (import.meta as any).env?.VITE_LEGAL_PORTAL_URL || '/legal-official/login', action: 'Continue to Legal Official Portal' },
+  ]
+  return (
+    <div className="min-h-screen bg-[#F6F8F6] text-[#1A2E1A] flex flex-col" style={{ fontFamily: 'Inter, sans-serif' }}>
+      <header className="max-w-6xl mx-auto w-full px-6 py-7 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white" style={{ backgroundColor: '#1F5C45' }}><span className="font-bold">H</span></div>
+          <span className="text-2xl" style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}>Hyley</span>
+        </div>
+        <span className="text-xs text-[#5F6F61] font-medium">Secure access for authorized users</span>
+      </header>
+      <main className="max-w-6xl mx-auto w-full px-6 pb-10 flex-1">
+        <p className="text-xs font-semibold tracking-[0.16em] uppercase mb-4" style={{ color: '#1F5C45' }}>The legal workspace platform</p>
+        <h1 className="text-5xl sm:text-6xl leading-tight mb-4" style={{ fontFamily: '"Instrument Serif", Georgia, serif', fontWeight: 400 }}>
+          Welcome to <span style={{ color: '#1F5C45', fontStyle: 'italic' }}>Hyley</span>
+        </h1>
+        <p className="text-lg text-[#2E4435] max-w-2xl mb-2">A smarter platform connecting clients, legal institutions and legal professionals.</p>
+        <p className="text-sm text-[#5F6F61] max-w-2xl mb-10">Choose your portal to sign in or get started.</p>
+
+        <div className="grid gap-5 md:grid-cols-3">
+          {portals.map((p) => (
+            <a key={p.title} href={p.href} className="block bg-white/90 border border-[#DCE8DD] rounded-2xl p-7 hover:shadow-md hover:-translate-y-0.5 transition-all">
+              <h2 className="text-3xl mb-3 text-[#182C1E]" style={{ fontFamily: '"Instrument Serif", Georgia, serif', fontWeight: 400 }}>{p.title}</h2>
+              <p className="text-sm text-[#5F6F61] leading-7 mb-6">{p.desc}</p>
+              <span className="text-sm font-semibold" style={{ color: '#1F5C45' }}>{p.action} →</span>
+            </a>
+          ))}
+        </div>
+
+        <div className="mt-8 pt-5 border-t border-[#DCE7DD] flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <p className="text-sm font-semibold text-[#415246]">System Administrator</p>
+            <p className="text-xs text-[#5F6F61] mt-1">Restricted access for authorized platform administrators.</p>
+          </div>
+          <a href="/login" className="inline-flex items-center gap-2 text-sm font-semibold text-[#526458] border border-[#D7E2D8] bg-white/70 rounded-lg px-4 py-2.5 hover:bg-white">
+            System Administration →
+          </a>
+        </div>
+      </main>
+      <footer className="max-w-6xl mx-auto w-full px-6 py-6 text-xs text-[#6E7C70] flex justify-between gap-4 flex-wrap">
+        <span>© {new Date().getFullYear()} Hyley. Secure legal technology platform.</span>
+        <span>Authorized access only.</span>
+      </footer>
+    </div>
+  )
+}
+
+function ProtectedAdmin({ me, onLogout }: { me: Me; onLogout: () => void }) {
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <Sidebar />
+      <TopBar me={me} onLogout={onLogout} />
+      <main className="p-4 md:ml-64 md:p-8">
+        <Routes>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/institutions" element={<Institutions />} />
+          <Route path="/verification" element={<Verification />} />
+          <Route path="/users" element={<Users />} />
+          <Route path="/finance" element={<Finance />} />
+          <Route path="/subscriptions" element={<Subscriptions />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/support" element={<Support />} />
+          <Route path="/notifications" element={<Notifications />} />
+          <Route path="/system" element={<System />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </main>
+    </div>
+  )
+}
+
 export default function App() {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
@@ -237,30 +312,17 @@ export default function App() {
   }
   useEffect(() => { void loadMe() }, [])
   const logout = () => { tokenStore.clear(); setMe(null) }
+
   if (loading) return <div className="min-h-screen flex items-center justify-center">Loading...</div>
-  if (!me) return <ThemeProvider><Login onDone={loadMe} /></ThemeProvider>
+
   return (
     <Router>
       <ThemeProvider>
-        <div className="min-h-screen bg-background text-foreground">
-          <Sidebar />
-          <TopBar me={me} onLogout={logout} />
-          <main className="p-4 md:ml-64 md:p-8">
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/institutions" element={<Institutions />} />
-              <Route path="/verification" element={<Verification />} />
-              <Route path="/users" element={<Users />} />
-              <Route path="/finance" element={<Finance />} />
-              <Route path="/subscriptions" element={<Subscriptions />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="/support" element={<Support />} />
-              <Route path="/notifications" element={<Notifications />} />
-              <Route path="/system" element={<System />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-        </div>
+        <Routes>
+          <Route path="/" element={<PortalSelectionPage />} />
+          <Route path="/login" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />
+          <Route path="/*" element={me ? <ProtectedAdmin me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
+        </Routes>
       </ThemeProvider>
     </Router>
   )
