@@ -143,6 +143,12 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
             )}
           </div>
 
+          <div className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 p-4">
+            <p className="text-sm font-semibold text-[var(--text-main)]">New client?</p>
+            <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">Client accounts are created by your legal institution. Contact your institution to be registered and receive your CRN for secure access.</p>
+            <p className="text-xs text-[var(--text-secondary)] mt-3 leading-relaxed">Representing an institution? <a className="text-[var(--primary)] font-semibold hover:underline" href="/user-platform/register">Register your institution</a></p>
+          </div>
+
           <p className="text-xs text-[var(--text-secondary)] mt-6 leading-relaxed">
             Protected access. Your information is handled confidentially and actions may be logged for security.
           </p>
