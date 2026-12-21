@@ -11,6 +11,8 @@ import { ForgotPasswordPage } from './public/ForgotPasswordPage'
 import { AboutPage } from './public/AboutPage'
 import { PrivacyPage } from './public/PrivacyPage'
 import { TermsPage } from './public/TermsPage'
+import { ServicesPage } from './public/ServicesPage'
+import { DashboardEntry } from './public/DashboardEntry'
 import { ClientWorkspaceGuard, LegalWorkspaceGuard } from './public/WorkspaceGuards'
 import { adminPortalUrl } from './public/auth'
 
@@ -35,10 +37,13 @@ export default function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/signup" element={<RegisterPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/services" element={<ServicesPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
+          <Route path="/dashboard" element={<DashboardEntry />} />
           <Route path="/admin/*" element={<AdminRedirect />} />
           <Route
             path="/client/*"
