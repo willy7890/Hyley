@@ -1,13 +1,12 @@
-import { BrowserRouter, Routes, Route, Navigate, NavLink, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom'
 import { useEffect, useState, createContext, useContext, type ReactNode } from 'react'
 import {
-  LayoutDashboard, Users, Briefcase, FileText, Receipt, CalendarDays,
-  MessageSquare, Bell, FolderOpen, Search, PenTool, MapPin, CreditCard,
-  LifeBuoy, Settings, LogOut, Menu, X, Moon, Sun, Building2, Scale
+  LayoutDashboard, Users, Briefcase, Receipt, CalendarDays,
+  MessageSquare, Bell, FolderOpen, Search, MapPin, CreditCard,
+  LifeBuoy, Settings, LogOut, Menu, X, Moon, Sun, Building2, Scale, Shield, ChevronRight
 } from 'lucide-react'
 import { ThemeProvider, useTheme } from '@shared/lib/theme'
 import { api, tokenStore } from '@shared/api/client'
-import LoginPage from './pages/Login'
 import DashboardPage from './pages/Dashboard'
 import ClientsPage from './pages/Clients'
 import CasesPage from './pages/Cases'
@@ -23,22 +22,40 @@ import LawSearchPage from './pages/LawSearch'
 import TrackerPage from './pages/Tracker'
 import TeamPage from './pages/Team'
 
-type Me = { id: string; email: string; full_name: string; roles: string[]; institution_ids: string[] }
-type AuthCtx = { me: Me | null; loading: boolean; logout: () => void; refresh: () => Promise<void> }
+type Me = { id: string; email: string; full_name: string; roles: string[]; institution_ids: string[]; is_superadmin?: boolean }
+type AuthCtx = { me: Me | null; loading: boolean; error: string | null; logout: () => void; refresh: () => Promise<void> }
 const AuthContext = createContext<AuthCtx>(null as any)
 export const useAuth = () => useContext(AuthContext)
+
+/**
+ * Mount prefix of this workspace. Inside the consolidated Hyley app the legal
+ * workspace lives under /legal-official; standalone it renders at the root.
+ */
+export function useBase() {
+  const { pathname } = useLocation()
+  return pathname === '/legal-official' || pathname.startsWith('/legal-official/') ? '/legal-official' : ''
+}
 
 function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const refresh = async () => {
     if (!tokenStore.get()) { setMe(null); setLoading(false); return }
-    try { setMe(await api.get<Me>('/auth/me')) } catch { tokenStore.clear(); setMe(null) }
-    finally { setLoading(false) }
+    setLoading(true)
+    setError(null)
+    try { setMe(await api.get<Me>('/auth/me')) }
+    catch (err: any) {
+      const status = Number(err?.status || 0)
+      // Only a genuinely invalid session should sign the user out. A network
+      // or server error must not destroy the stored session.
+      if (status === 401 || status === 403) { tokenStore.clear(); setMe(null) }
+      else setError('We could not reach the Hyley server. Your session is still saved — retry when you are back online.')
+    } finally { setLoading(false) }
   }
   useEffect(() => { refresh() }, [])
   const logout = () => { api.post('/auth/logout').catch(() => {}); tokenStore.clear(); setMe(null) }
-  return <AuthContext.Provider value={{ me, loading, logout, refresh }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ me, loading, error, logout, refresh }}>{children}</AuthContext.Provider>
 }
 
 const nav = [
@@ -58,52 +75,76 @@ const nav = [
   { to: '/settings', icon: Settings, label: 'Settings' },
 ]
 
+function signOut(clear: () => void) {
+  clear()
+  window.location.assign('/login')
+}
+
 function Shell() {
   const { me, logout } = useAuth()
   const { theme, toggle } = useTheme()
   const [open, setOpen] = useState(false)
-  const navigate = useNavigate()
-  const onLogout = () => { logout(); navigate('/login') }
+  const base = useBase()
+  const homePath = base || '/'
+  const itemPath = (to: string) => (to ? `${base}${to}` : homePath)
+  const isSystemAdmin = Boolean(me?.is_superadmin) || (me?.roles || []).includes('SUPER_ADMIN')
+  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3000' : '/admin')
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex">
-      <aside className={`fixed inset-y-0 left-0 z-40 w-72 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] border-r border-white/10 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+    <div className="min-h-screen app-bg text-[var(--foreground)] flex">
+      <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 w-72 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-full flex flex-col">
-          <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
-            <div>
-              <div className="font-semibold leading-tight">Hyley</div>
-              <div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Portal</div>
+          <div className="app-brand">
+            <span className="app-brand-mark"><Scale size={20} strokeWidth={1.8} /></span>
+            <div className="min-w-0">
+              <div className="app-brand-name">Hyley</div>
+              <div className="app-brand-sub">Legal workspace</div>
             </div>
-            <button className="ml-auto lg:hidden text-white/70" onClick={() => setOpen(false)}><X size={20} /></button>
+            <button className="ml-auto text-[var(--sidebar-text-muted)] lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={20} /></button>
           </div>
-          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          <p className="app-nav-label">Practice management</p>
+          <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-1">
             {nav.map(item => (
-              <NavLink key={item.to} to={item.to} end={item.to === '/'} onClick={() => setOpen(false)}
-                className={({ isActive }) => `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${isActive ? 'bg-[var(--primary)] text-white shadow-sm' : 'text-[var(--sidebar-text-muted)] hover:bg-white/5 hover:text-white'}`}>
-                <item.icon size={18} /> {item.label}
+              <NavLink key={item.to} to={itemPath(item.to)} end={item.to === '/'} onClick={() => setOpen(false)}
+                className={({ isActive }) => `app-nav-item ${isActive ? 'app-nav-item--active' : ''}`}>
+                <item.icon size={18} strokeWidth={1.8} /> {item.label}
               </NavLink>
             ))}
+            {isSystemAdmin && (
+              <a href={adminUrl} onClick={() => setOpen(false)}
+                className="mt-2 flex items-center gap-3 rounded-[var(--radius)] border border-dashed border-[var(--sidebar-border)] px-3 py-2.5 text-sm font-medium text-[var(--sidebar-text-muted)] transition hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]">
+                <Shield size={18} strokeWidth={1.8} /> System Administration
+              </a>
+            )}
           </nav>
-          <div className="p-4 border-t border-white/10">
-            <div className="text-sm font-medium truncate">{me?.full_name}</div>
-            <div className="text-xs text-[var(--sidebar-text-muted)] truncate">{me?.email}</div>
-            <div className="text-xs text-[var(--accent-foreground)] mt-1">{me?.roles?.join(', ')}</div>
+          <div className="app-user-card">
+            <div className="flex items-center gap-3 rounded-xl border border-[var(--sidebar-border)] bg-[var(--sidebar-bg-soft)] p-3">
+              <span className="app-avatar">{(me?.full_name || 'L').charAt(0).toUpperCase()}</span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-[var(--sidebar-text)]">{me?.full_name}</div>
+                <div className="truncate text-xs text-[var(--sidebar-text-muted)]">{me?.email}</div>
+                {me?.roles?.length ? <div className="mt-1 truncate text-[10px] uppercase tracking-wide text-[var(--accent-foreground)]">{me.roles.join(' · ')}</div> : null}
+              </div>
+            </div>
           </div>
         </div>
       </aside>
-      {open && <div className="fixed inset-0 bg-black/40 z-30 lg:hidden" onClick={() => setOpen(false)} />}
+      {open && <button aria-label="Close navigation" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-30 lg:hidden" onClick={() => setOpen(false)} />}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] px-4 sm:px-6 py-3 flex items-center gap-3">
-          <button className="lg:hidden p-2 rounded-lg hover:bg-[var(--muted)]" onClick={() => setOpen(true)}><Menu size={20} /></button>
-          <div className="flex-1">
-            <div className="text-sm text-[var(--text-secondary)]">Hyley</div>
+        <header className="app-topbar">
+          <button className="app-icon-btn lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={20} /></button>
+          <div className="flex min-w-0 items-center gap-2 text-sm text-[var(--text-secondary)]">
+            <span className="hidden sm:inline font-medium text-[var(--text-main)]">Legal workspace</span>
+            <ChevronRight size={14} className="hidden sm:inline opacity-60" />
+            <span className="truncate">Legal operations, clearly organized.</span>
           </div>
-          <button onClick={toggle} className="p-2 rounded-lg hover:bg-[var(--muted)] text-[var(--text-secondary)]" aria-label="Toggle theme">
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <button onClick={onLogout} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]">
-            <LogOut size={16} /> <span className="hidden sm:inline">Sign out</span>
-          </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button onClick={toggle} className="app-icon-btn" aria-label="Toggle theme" title="Toggle theme">
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button onClick={() => signOut(logout)} className="inline-flex items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--muted)] hover:text-[var(--text-main)]">
+              <LogOut size={16} /> <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
         </header>
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <Routes>
@@ -121,7 +162,7 @@ function Shell() {
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to={base || '/'} replace />} />
           </Routes>
         </main>
       </div>
@@ -129,24 +170,44 @@ function Shell() {
   )
 }
 
-const STAFF_ROLES = ['INSTITUTION_ADMIN','MANAGING_PARTNER','ASSOCIATE_ADVOCATE','LEGAL_OFFICER','RECEPTIONIST','ACCOUNTANT']
-function isStaffUser(me: Me) { return me.roles?.some(r => STAFF_ROLES.includes(r)) }
+const STAFF_ROLES = ['INSTITUTION_ADMIN', 'MANAGING_PARTNER', 'ASSOCIATE_ADVOCATE', 'LEGAL_OFFICER', 'RECEPTIONIST', 'ACCOUNTANT']
+function isStaffUser(me: Me) { return Boolean(me.is_superadmin) || me.roles?.some(r => STAFF_ROLES.includes(r)) }
+function RedirectToLogin() {
+  useEffect(() => { window.location.assign('/login') }, [])
+  return <div className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--text-secondary)]">Redirecting to sign in…</div>
+}
 function Protected() {
-  const { me, loading, logout } = useAuth()
-  const navigate = useNavigate()
-  if (loading) return <div className="min-h-screen flex items-center justify-center bg-[var(--background)]"><div className="text-[var(--text-secondary)]">Loading...</div></div>
-  if (!me) return <Navigate to="/login" replace />
-  if (!isStaffUser(me)) return <div className="min-h-screen flex items-center justify-center bg-[var(--background)] p-6"><div className="max-w-md text-center space-y-3"><h2 className="text-xl font-semibold">Access denied</h2><p className="text-[var(--text-secondary)]">This portal is for legal official/staff accounts only.</p><button className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white" onClick={() => { logout(); navigate('/login') }}>Sign out</button></div></div>
+  const { me, loading, error, logout, refresh } = useAuth()
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--text-secondary)]">Loading your workspace…</div>
+  if (error) return (
+    <div className="min-h-screen app-bg flex items-center justify-center p-6">
+      <div className="surface-card max-w-md w-full p-8 text-center">
+        <h2 className="text-2xl text-[var(--text-main)]" style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}>Connection problem</h2>
+        <p className="text-sm text-[var(--text-secondary)] mt-3 leading-relaxed">{error}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <button className="inline-flex items-center px-5 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-semibold" onClick={() => void refresh()}>Retry</button>
+          <button className="inline-flex items-center px-5 py-2.5 rounded-lg border border-[var(--border)] text-sm font-medium" onClick={logout}>Sign out</button>
+        </div>
+      </div>
+    </div>
+  )
+  if (!me) return <RedirectToLogin />
+  if (!isStaffUser(me)) return (
+    <div className="min-h-screen app-bg flex items-center justify-center p-6">
+      <div className="surface-card max-w-md w-full p-8 text-center">
+        <h2 className="text-2xl text-[var(--text-main)]" style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}>Workspace unavailable</h2>
+        <p className="text-sm text-[var(--text-secondary)] mt-3 leading-relaxed">This workspace is for legal professionals and institutions. Your role determines the workspace you can access.</p>
+        <button className="mt-6 inline-flex items-center px-5 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-semibold" onClick={() => signOut(logout)}>Sign out</button>
+      </div>
+    </div>
+  )
   return <Shell />
 }
 
 export function LegalOfficialPortalAppRoutes() {
   return (
     <AuthProvider>
-      <Routes>
-        <Route path="/login" element={<LoginGate />} />
-        <Route path="/*" element={<Protected />} />
-      </Routes>
+      <Routes><Route path="/*" element={<Protected />} /></Routes>
     </AuthProvider>
   )
 }
@@ -163,11 +224,4 @@ export function LegalOfficialPortalApp({ basename = '/' }: { basename?: string }
 
 export default function App() {
   return <LegalOfficialPortalApp />
-}
-
-function LoginGate() {
-  const { me, loading, refresh } = useAuth()
-  if (loading) return <div className="min-h-screen flex items-center justify-center">Loading...</div>
-  if (me) return <Navigate to="/" replace />
-  return <LoginPage onSuccess={refresh} />
 }

@@ -1,5 +1,12 @@
 export const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1'
 
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
 const TOKEN_KEY = 'court_access_token'
 const REFRESH_KEY = 'court_refresh_token'
 export const tokenStore = {
@@ -18,7 +25,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
     res = await fetch(`${API_BASE}${path}`, { ...options, headers })
   } catch (err) {
     console.error('[API] Network request failed', { path, base: API_BASE, err })
-    throw new Error('Unable to connect to the server. Please confirm the backend is running and try again.')
+    throw new ApiError(0, 'Unable to connect to the server. Please confirm the backend is running and try again.')
   }
 
   if (res.status === 401 && retry && tokenStore.getRefresh()) {
@@ -34,7 +41,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
     }
     tokenStore.clear()
     window.location.href = '/login'
-    throw new Error('Session expired. Please sign in again.')
+    throw new ApiError(401, 'Session expired. Please sign in again.')
   }
 
   if (!res.ok) {
@@ -47,7 +54,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
       else msg = b?.error?.message || msg
     } catch {}
     if (res.status === 401) { tokenStore.clear(); if (window.location.pathname !== '/login') window.location.href = '/login' }
-    throw new Error(msg)
+    throw new ApiError(res.status, msg)
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>

@@ -11,7 +11,7 @@ from sqlalchemy import func, text as sa_text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import CurrentUser, get_current_user, require_permission, require_system_permission, write_audit
+from app.core.deps import CurrentUser, get_current_user, require_permission, require_system_permission, require_system_admin_account, write_audit
 from app.core.security import get_password_hash, verify_password
 from app.api.v1.finance import enforce_limit
 from app.models.entities import (
@@ -36,7 +36,7 @@ def _can_view_financials(current: CurrentUser) -> bool:
     return has_permission(current.role_codes, "finance.view") or has_permission(current.role_codes, "subscriptions.view")
 
 
-@router.get("/dashboard")
+@router.get("/dashboard", dependencies=[Depends(require_system_admin_account())])
 def dashboard(db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("institutions.view"))):
     # Institutions grouped by status (real DB)
     inst_q = db.query(Institution)
@@ -113,7 +113,7 @@ def dashboard(db: Session = Depends(get_db), current: CurrentUser = Depends(requ
     }
 
 
-@router.get("/users", response_model=Page)
+@router.get("/users", response_model=Page, dependencies=[Depends(require_system_admin_account())])
 def list_users(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
@@ -134,7 +134,7 @@ def list_users(
     ], total=total, page=page, size=size)
 
 
-@router.post("/users", status_code=201)
+@router.post("/users", status_code=201, dependencies=[Depends(require_system_admin_account())])
 def create_user(
     payload: UserCreate,
     request: Request,
@@ -175,7 +175,7 @@ def create_user(
     return {"id": user.id, "email": user.email}
 
 
-@router.get("/roles")
+@router.get("/roles", dependencies=[Depends(require_system_admin_account())])
 def list_roles(db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("staff.manage"))):
     return [
         {"id": r.id, "name": r.name, "code": r.code, "permissions": [p.code for p in r.permissions]}
@@ -183,7 +183,7 @@ def list_roles(db: Session = Depends(get_db), current: CurrentUser = Depends(req
     ]
 
 
-@router.get("/audit", response_model=Page[AuditLogOut])
+@router.get("/audit", response_model=Page[AuditLogOut], dependencies=[Depends(require_system_admin_account())])
 def list_audit(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
@@ -201,7 +201,7 @@ def list_audit(
     return Page(items=items, total=total, page=page, size=size)
 
 
-@router.get("/security-events")
+@router.get("/security-events", dependencies=[Depends(require_system_admin_account())])
 def security_events(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("audit.view")),
@@ -338,7 +338,7 @@ def _role_change_destination(admin_id: UUID, target_user_id: UUID, new_role_code
     return f"rolechange:{admin_id}:{target_user_id}:{new_role_code}"
 
 
-@router.post("/users/{user_id}/role-change/request")
+@router.post("/users/{user_id}/role-change/request", dependencies=[Depends(require_system_admin_account())])
 def request_admin_role_change(
     user_id: UUID,
     payload: dict,
@@ -355,11 +355,17 @@ def request_admin_role_change(
     if not new_role_code:
         raise HTTPException(status_code=422, detail="new_role_code is required")
     from app.core.permissions import is_system_admin_role, SYSTEM_ADMIN_ROLES
+    from app.core.config import SYSTEM_ADMIN_EMAIL
     if not is_system_admin_role(new_role_code) and new_role_code != "NONE":
         raise HTTPException(status_code=422, detail="Only system administrative roles can be assigned here")
-    # Prevent non-superadmin from assigning SUPER_ADMIN
-    if new_role_code == "SUPER_ADMIN" and not current.is_superadmin:
-        raise HTTPException(status_code=403, detail="Only Super Administrator can assign Super Administrator role")
+    # Exclusive SUPER_ADMIN identity: only the configured system admin email may hold SUPER_ADMIN.
+    if new_role_code == "SUPER_ADMIN":
+        if not current.is_superadmin:
+            raise HTTPException(status_code=403, detail="Only Super Administrator can assign Super Administrator role")
+        if (target.email or "").strip().lower() != (SYSTEM_ADMIN_EMAIL or ""):
+            raise HTTPException(status_code=403, detail="SUPER_ADMIN role can only be assigned to the authorized system administrator account")
+    if (target.email or "").strip().lower() == (SYSTEM_ADMIN_EMAIL or "") and new_role_code != "SUPER_ADMIN":
+        raise HTTPException(status_code=403, detail="The authorized system administrator account cannot be demoted from SUPER_ADMIN")
     # Re-authentication
     admin_user = db.query(User).filter(User.id == current.id).first()
     if not admin_user or not verify_password(password, admin_user.password_hash):
@@ -389,7 +395,7 @@ def request_admin_role_change(
     return result
 
 
-@router.post("/users/{user_id}/role-change/confirm")
+@router.post("/users/{user_id}/role-change/confirm", dependencies=[Depends(require_system_admin_account())])
 def confirm_admin_role_change(
     user_id: UUID,
     payload: dict,
@@ -406,10 +412,16 @@ def confirm_admin_role_change(
     if not new_role_code or not otp:
         raise HTTPException(status_code=422, detail="new_role_code and otp are required")
     from app.core.permissions import is_system_admin_role
+    from app.core.config import SYSTEM_ADMIN_EMAIL
     if not is_system_admin_role(new_role_code) and new_role_code != "NONE":
         raise HTTPException(status_code=422, detail="Only system administrative roles can be assigned here")
-    if new_role_code == "SUPER_ADMIN" and not current.is_superadmin:
-        raise HTTPException(status_code=403, detail="Only Super Administrator can assign Super Administrator role")
+    if new_role_code == "SUPER_ADMIN":
+        if not current.is_superadmin:
+            raise HTTPException(status_code=403, detail="Only Super Administrator can assign Super Administrator role")
+        if (target.email or "").strip().lower() != (SYSTEM_ADMIN_EMAIL or ""):
+            raise HTTPException(status_code=403, detail="SUPER_ADMIN role can only be assigned to the authorized system administrator account")
+    if (target.email or "").strip().lower() == (SYSTEM_ADMIN_EMAIL or "") and new_role_code != "SUPER_ADMIN":
+        raise HTTPException(status_code=403, detail="The authorized system administrator account cannot be demoted from SUPER_ADMIN")
 
     destination = _role_change_destination(current.id, target.id, new_role_code)
     record = db.query(OtpCode).filter(
@@ -466,7 +478,7 @@ def confirm_admin_role_change(
 # Staff case-category restrictions (SRS 4 D2)
 # --------------------------------------------------------------------------- #
 
-@router.get("/staff/{staff_id}/case-categories")
+@router.get("/staff/{staff_id}/case-categories", dependencies=[Depends(require_system_admin_account())])
 def get_staff_case_categories(staff_id: UUID, db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("staff.manage"))):
     staff = db.query(Staff).filter(Staff.id == staff_id).first()
     if not staff:
@@ -477,7 +489,7 @@ def get_staff_case_categories(staff_id: UUID, db: Session = Depends(get_db), cur
     return {"staff_id": staff_id, "categories": [r.category for r in rows]}
 
 
-@router.put("/staff/{staff_id}/case-categories")
+@router.put("/staff/{staff_id}/case-categories", dependencies=[Depends(require_system_admin_account())])
 def set_staff_case_categories(staff_id: UUID, payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("staff.manage"))):
     staff = db.query(Staff).filter(Staff.id == staff_id).first()
     if not staff:
@@ -506,7 +518,7 @@ def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-@router.post("/account-transfer/request", status_code=201)
+@router.post("/account-transfer/request", status_code=201, dependencies=[Depends(require_system_admin_account())])
 def request_account_transfer(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("staff.manage"))):
     """Initiate admin ownership transfer (SRS 4 B)."""
     if "INSTITUTION_ADMIN" not in current.role_codes and not current.is_superadmin:
@@ -646,7 +658,7 @@ def reject_account_transfer(transfer_id: UUID, request: Request, db: Session = D
 # Staff deactivation and reassignment (SRS 5 A2/A3)
 # --------------------------------------------------------------------------- #
 
-@router.post("/staff/{staff_id}/deactivate")
+@router.post("/staff/{staff_id}/deactivate", dependencies=[Depends(require_system_admin_account())])
 def deactivate_staff(staff_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("staff.manage"))):
     staff = db.query(Staff).filter(Staff.id == staff_id).first()
     if not staff:
@@ -671,7 +683,7 @@ def deactivate_staff(staff_id: UUID, request: Request, db: Session = Depends(get
     return {"staff_id": staff.id, "is_active": staff.is_active, "open_cases_requiring_reassignment": [{"id": c.id, "case_number": c.case_number, "title": c.title, "status": c.status} for c in open_cases]}
 
 
-@router.get("/staff/{staff_id}/open-cases")
+@router.get("/staff/{staff_id}/open-cases", dependencies=[Depends(require_system_admin_account())])
 def staff_open_cases(staff_id: UUID, db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("staff.manage"))):
     staff = db.query(Staff).filter(Staff.id == staff_id).first()
     if not staff:
@@ -682,7 +694,7 @@ def staff_open_cases(staff_id: UUID, db: Session = Depends(get_db), current: Cur
     return [{"id": c.id, "case_number": c.case_number, "title": c.title, "status": c.status, "category": c.category} for c in cases]
 
 
-@router.post("/staff/{staff_id}/reassign-cases")
+@router.post("/staff/{staff_id}/reassign-cases", dependencies=[Depends(require_system_admin_account())])
 def reassign_staff_cases(staff_id: UUID, payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_permission("cases.assign"))):
     staff = db.query(Staff).filter(Staff.id == staff_id).first()
     if not staff:
@@ -712,7 +724,7 @@ def reassign_staff_cases(staff_id: UUID, payload: dict, request: Request, db: Se
 # Exceptional privileged-content access (SRS 8.3) - metadata only by default
 # --------------------------------------------------------------------------- #
 
-@router.post("/exceptional-access/grants", status_code=201)
+@router.post("/exceptional-access/grants", status_code=201, dependencies=[Depends(require_system_admin_account())])
 def create_exceptional_access_grant(payload: dict, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("settings.manage"))):
     """Grant exceptional access to privileged case content metadata. Requires documented purpose."""
     purpose = (payload.get("purpose") or "").strip()
@@ -749,7 +761,7 @@ def create_exceptional_access_grant(payload: dict, request: Request, db: Session
     return {"id": grant.id, "status": grant.status}
 
 
-@router.get("/exceptional-access/grants")
+@router.get("/exceptional-access/grants", dependencies=[Depends(require_system_admin_account())])
 def list_exceptional_access_grants(db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("audit.view"))):
     rows = db.query(ExceptionalCaseAccessGrant).order_by(ExceptionalCaseAccessGrant.created_at.desc()).limit(200).all()
     return [{
@@ -759,7 +771,7 @@ def list_exceptional_access_grants(db: Session = Depends(get_db), current: Curre
     } for r in rows]
 
 
-@router.post("/exceptional-access/grants/{grant_id}/revoke")
+@router.post("/exceptional-access/grants/{grant_id}/revoke", dependencies=[Depends(require_system_admin_account())])
 def revoke_exceptional_access_grant(grant_id: UUID, request: Request, db: Session = Depends(get_db), current: CurrentUser = Depends(require_system_permission("settings.manage"))):
     row = db.query(ExceptionalCaseAccessGrant).filter(ExceptionalCaseAccessGrant.id == grant_id).first()
     if not row:

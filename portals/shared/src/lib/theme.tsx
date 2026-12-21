@@ -4,10 +4,10 @@ export type Theme = "light" | "dark"
 export type Accent = "green" | "brown" | "gold" | "gray"
 
 export const ACCENTS: { id: Accent; label: string; color: string }[] = [
-  { id: "green", label: "Green", color: "#14A800" },
-  { id: "brown", label: "Brown", color: "#8B5E3C" },
-  { id: "gold", label: "Gold", color: "#A67C00" },
-  { id: "gray", label: "Gray", color: "#4B5563" },
+  { id: "green", label: "Teal", color: "#76CFC3" },
+  { id: "brown", label: "Rose", color: "#D58AAE" },
+  { id: "gold", label: "Amber", color: "#E3B778" },
+  { id: "gray", label: "Slate", color: "#A8B6C6" },
 ]
 
 type ThemeContextValue = {
@@ -29,9 +29,12 @@ function readAccent(): Accent {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() =>
-    document.documentElement.classList.contains("dark") ? "dark" : "light"
-  )
+  const [theme, setTheme] = useState<Theme>(() => {
+    // Dark is the signature Hyley mode; light is opt-in.
+    const stored = (() => { try { return localStorage.getItem("theme") } catch { return null } })()
+    if (stored === "light") return "light"
+    return "dark"
+  })
   const [accent, setAccentState] = useState<Accent>(readAccent)
 
   useEffect(() => {
