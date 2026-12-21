@@ -17,7 +17,7 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: "15"
       REFRESH_TOKEN_EXPIRE_DAYS: "30"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5434/court
-      CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
+      CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000,https://hyley.vercel.app"
       AWS_S3_BUCKET: court-platform-files
       AWS_S3_REGION: us-east-1
       SMTP_HOST: smtp.example.com
