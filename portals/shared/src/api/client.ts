@@ -1,6 +1,14 @@
-/** Typed API client shared by all web portals — talks ONLY to /api/v1. */
-
-export const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1"
+/**
+ * Typed API client shared by all web portals — talks ONLY to /api/v1.
+ *
+ * Local development talks to the local backend. Deployed builds default to the
+ * production API (documented in DEPLOYMENT_ARCHITECTURE.md) and can always be
+ * overridden at build time with VITE_API_BASE_URL.
+ */
+const env = ((import.meta as any).env || {}) as Record<string, any>
+export const API_BASE: string =
+  env.VITE_API_BASE_URL ||
+  (env.DEV ? "http://localhost:8000/api/v1" : "https://hyley.onrender.com/api/v1")
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
