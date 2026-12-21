@@ -2,13 +2,14 @@
   "name": "hyley",
   "private": true,
   "workspaces": [
-    "portals/main",
+    "frontend",
     "portals/client",
     "portals/legal-official",
-    "portals/shared"
+    "portals/shared",
+    "portals/admin"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=portals/main",
-    "build": "npm run build --workspace=portals/main"
+    "dev": "npm run dev --workspace=frontend",
+    "build": "npm run build --workspace=frontend"
   }
 }

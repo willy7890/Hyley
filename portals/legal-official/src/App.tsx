@@ -88,7 +88,7 @@ function Shell() {
   const homePath = base || '/'
   const itemPath = (to: string) => (to ? `${base}${to}` : homePath)
   const isSystemAdmin = Boolean(me?.is_superadmin) || (me?.roles || []).includes('SUPER_ADMIN')
-  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3000' : '/admin')
+  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010' : '/admin')
   return (
     <div className="min-h-screen app-bg text-[var(--foreground)] flex">
       <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 w-72 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>

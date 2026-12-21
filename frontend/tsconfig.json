@@ -16,13 +16,11 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "@shared/*": ["../shared/src/*"],
-      "@client/*": ["../client/src/*"],
-      "@legal/*": ["../legal-official/src/*"],
-      "@user-platform/*": ["../user-platform/src/*"],
-      "react": ["./node_modules/@types/react"],
-      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"]
+      "@shared/*": ["../portals/shared/src/*"],
+      "@client/*": ["../portals/client/src/*"],
+      "@legal/*": ["../portals/legal-official/src/*"],
+      "@user-platform/*": ["../portals/user-platform/src/*"]
     }
   },
-  "include": ["src", "../shared/src", "../client/src", "../legal-official/src", "../user-platform/src"]
+  "include": ["src", "../portals/shared/src", "../portals/client/src", "../portals/legal-official/src", "../portals/user-platform/src"]
 }

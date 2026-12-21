@@ -3,7 +3,7 @@
 ## Target (2 frontend deployments)
 
 ### 1) Main Application (single Vercel project)
-One Vercel project deploys the consolidated Vite app in `portals/main`.
+One Vercel project deploys the consolidated Vite app in `frontend`.
 
 **Public domain (example):** `app.example.com`
 
@@ -30,7 +30,7 @@ System Administrator portal remains independent.
 Admin is NOT merged into the main app and not exposed by main-app routes.
 
 ## Routing / SPA behavior
-- `portals/main/vercel.json` rewrites all paths to `/index.html` (SPA fallback).
+- `frontend/vercel.json` rewrites all paths to `/index.html` (SPA fallback).
 - `frontend/vercel.json` rewrites all paths to `/index.html`.
 - Main app dispatches by pathname and mounts the selected portal with its own React Router `basename` (`/client`, `/legal-official`, `/user-platform`), preserving deep links/refresh.
 
@@ -43,7 +43,7 @@ Admin is NOT merged into the main app and not exposed by main-app routes.
 - **Backend enforcement is mandatory** (real security boundary): RBAC/tenant checks must reject unauthorized API actions even if a user manually navigates to a route.
 
 ## Repo layout (relevant)
-- `portals/main/` — consolidated deployment entry (Vercel Project #1)
+- `frontend/` — consolidated deployment entry (Vercel Project #1)
 - `portals/client/` — client portal source (preserved)
 - `portals/legal-official/` — legal official portal source (preserved)
 - `portals/user-platform/` — user platform source (preserved)

@@ -29,7 +29,7 @@ export const isSystemAdmin = (me: Me | null) => {
 
 const inputClass = "h-12 w-full rounded-[10px] border border-transparent bg-[#F3F6F8] pl-10 pr-4 text-sm text-[#101B24] outline-none transition placeholder:text-[#8A969E] focus:border-[#76CFC3] focus:ring-[3px] focus:ring-[#76CFC3]/25"
 
-const PUBLIC_BASE = (import.meta as any).env?.VITE_PUBLIC_URL ?? ((import.meta as any).env?.DEV ? 'http://localhost:3005' : '')
+const PUBLIC_BASE = (import.meta as any).env?.VITE_PUBLIC_URL ?? ((import.meta as any).env?.DEV ? 'http://localhost:3000' : '')
 const publicHref = (path: string) => `${PUBLIC_BASE}${path}`
 
 const navPill = "hidden items-center rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 text-[13.5px] font-medium text-[#E9F0F3] transition hover:border-white/25 hover:bg-white/[0.07] md:inline-flex"

@@ -4,7 +4,7 @@
 Create **one** Vercel project.
 
 - **Repository:** this repo
-- **Root Directory:** `portals/main`
+- **Root Directory:** `frontend`
 - **Framework Preset:** Vite
 - **Install Command:** `npm install`
 - **Build Command:** `npm run build`
@@ -19,7 +19,7 @@ Create **one** Vercel project.
 No secret keys should be placed in frontend env vars.
 
 ### SPA rewrite
-`portals/main/vercel.json` includes:
+`frontend/vercel.json` includes:
 ```json
 { "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
 ```
@@ -46,7 +46,7 @@ No secret keys should be placed in frontend env vars.
 ## Local verification
 Main app:
 ```bash
-cd portals/main
+cd frontend
 npm install
 npm run build
 npm run preview
@@ -61,7 +61,7 @@ npm run preview
 ```
 
 ## Manual Vercel steps (remaining)
-1. Create Vercel Project A with root `portals/main`; set `VITE_API_BASE_URL`; assign `app.example.com`.
+1. Create Vercel Project A with root `frontend`; set `VITE_API_BASE_URL`; assign `app.example.com`.
 2. Create Vercel Project B with root `frontend`; set `VITE_API_BASE_URL` (+ optional `VITE_ENV`); assign `admin.example.com`.
 3. Confirm backend CORS allows both frontend domains.
 4. Verify deep links and auth flows on deployed domains.

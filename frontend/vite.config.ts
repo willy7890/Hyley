@@ -10,12 +10,21 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'react-router-dom'],
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
-      '@shared': path.resolve(import.meta.dirname, '../shared/src'),
-      '@client': path.resolve(import.meta.dirname, '../client/src'),
-      '@legal': path.resolve(import.meta.dirname, '../legal-official/src'),
-      '@user-platform': path.resolve(import.meta.dirname, '../user-platform/src'),
+      '@shared': path.resolve(import.meta.dirname, '../portals/shared/src'),
+      '@client': path.resolve(import.meta.dirname, '../portals/client/src'),
+      '@legal': path.resolve(import.meta.dirname, '../portals/legal-official/src'),
+      '@user-platform': path.resolve(import.meta.dirname, '../portals/user-platform/src'),
     },
   },
-  server: { port: 3005, host: true },
+  server: {
+    port: 3000,
+    strictPort: true,
+    host: true,
+  },
+  preview: {
+    port: 3000,
+    strictPort: true,
+    host: true,
+  },
   build: { outDir: 'dist', sourcemap: true },
 })
