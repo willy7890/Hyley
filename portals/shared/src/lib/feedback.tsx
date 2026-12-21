@@ -119,7 +119,11 @@ export function friendlyError(err: any, fallback = 'Something went wrong. Please
   if (!msg || msg === 'Failed to fetch' || status === 0)
     return 'Unable to connect to the server. Please check your internet connection and try again.'
   if (status === 401 || /invalid.*(password|credential|otp|code)/i.test(msg)) return 'Invalid credentials. Please check your details and try again.'
-  if (status === 409 || /already exists|duplicate/i.test(msg)) return 'An account with these details already exists.'
+  if (status === 409 || /already exists|duplicate|already registered/i.test(msg)) {
+    if (/crn/i.test(msg)) return 'This institution CRN is already registered. If the institution already exists, sign in instead.'
+    if (/email/i.test(msg)) return 'This administrator email is already registered. Sign in or use a different email.'
+    return 'An account with these details already exists.'
+  }
   if (status === 429 || /rate|too many/i.test(msg)) return 'Too many attempts. Please wait a moment and try again.'
   if (status === 403) return 'Your account is not authorized to perform this action.'
   if (status === 423 || /suspend|disabled|deactivat/i.test(msg)) return 'Your account is currently disabled or suspended. Please contact support.'

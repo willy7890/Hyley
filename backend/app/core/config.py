@@ -68,3 +68,12 @@ FEATURE_ENTERPRISE_FEATURES = os.getenv("FEATURE_ENTERPRISE_FEATURES", "False").
 
 # Case access sharing (SRS 7.1)
 CASE_INVITE_EXPIRY_HOURS = int(os.getenv("CASE_INVITE_EXPIRY_HOURS", "72"))
+
+# System Administrator bootstrap (authorized provisioning only).
+# When configured, startup ensures this account exists and is associated with the SYSTEM_ADMIN role.
+# No public registration path grants this role.
+AUTHORIZED_SYSTEM_ADMIN_EMAIL = "wilbardmagaso777@gmail.com"
+BOOTSTRAP_ADMIN_EMAIL = (os.getenv("BOOTSTRAP_ADMIN_EMAIL") or AUTHORIZED_SYSTEM_ADMIN_EMAIL).strip().lower()
+SYSTEM_ADMIN_EMAIL = (os.getenv("SYSTEM_ADMIN_EMAIL") or "").strip().lower() or BOOTSTRAP_ADMIN_EMAIL
+BOOTSTRAP_ADMIN_PASSWORD = os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or None
+BOOTSTRAP_ADMIN_FULL_NAME = (os.getenv("BOOTSTRAP_ADMIN_FULL_NAME") or "System Administrator").strip()

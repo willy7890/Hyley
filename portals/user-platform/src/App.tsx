@@ -134,8 +134,12 @@ function Landing() {
   )
 }
 
-function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
+function Login({ onSuccess, initialMode = 'signin' }: { onSuccess: (me: Me) => void; initialMode?: 'signin' | 'signup' }) {
+  const [mode, setMode] = useState<'signin' | 'signup'>(initialMode)
   const [tab, setTab] = useState<'staff' | 'client'>('staff')
+  const [signupType, setSignupType] = useState<'legal_official' | 'client'>('legal_official')
+
+  // Sign in state
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('')
   const [crn, setCrn] = useState(''); const [otp, setOtp] = useState(''); const [pin, setPin] = useState(''); const [otpSent, setOtpSent] = useState(false)
   // Staff accounts must complete a second factor (SRS 11.1) before tokens are issued.
@@ -147,6 +151,15 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
   const { submitting } = fb
   const navigate = useNavigate()
 
+  // Sign up (Legal Official / institution) state
+  const [reg, setReg] = useState({ name: '', crn: '', email: '', phone: '', address: '', password: '', confirm: '' })
+  const [regErrors, setRegErrors] = useState<Record<string, string>>({})
+  const [showRegPw, setShowRegPw] = useState(false)
+  const regFb = useFeedback('Creating your account...')
+
+  const resetNotices = () => { fb.reset(); regFb.reset() }
+  const switchMode = (m: 'signin' | 'signup') => { resetNotices(); setMode(m); setStage('credentials'); setMfaOtp(''); setMfaFieldError('') }
+
   /** Called only after the backend has issued a valid session. */
   const finish = async () => {
     if (!tokenStore.get()) {
@@ -155,9 +168,11 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
     }
     const me = await api.get<Me>('/auth/me')
     if (isAdminOnly(me)) {
-      tokenStore.clear()
-      fb.error('This is the User Platform. System Administrators must sign in through the Admin Platform.', 'Unauthorized account')
-      return false
+      fb.success('Login successful!', 'Redirecting you to System Administration...')
+      const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3000/dashboard' : '/admin')
+      // Keep the confirmation visible, then hand off to the authorized admin workspace.
+      setTimeout(() => { window.location.assign(adminUrl) }, 900)
+      return true
     }
     fb.success('Login successful!', 'Welcome back. Redirecting you to your workspace...')
     const target = isClient(me) ? '/client' : '/legal-official'
@@ -221,6 +236,39 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
     } catch (err: any) { fb.error(friendlyError(err, 'Invalid or expired code. Please try again.'), 'Verification failed') }
   }
 
+  const validateReg = () => {
+    const errs: Record<string, string> = {}
+    if (!reg.name.trim()) errs.name = 'Institution name is required.'
+    if (!reg.crn.trim()) errs.crn = 'Institution CRN / registration number is required.'
+    if (!reg.email.trim()) errs.email = 'Official email is required.'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email)) errs.email = 'Enter a valid email address.'
+    if (reg.password.length < 8) errs.password = 'Password must be at least 8 characters.'
+    if (reg.confirm !== reg.password) errs.confirm = 'Passwords do not match.'
+    setRegErrors(errs)
+    return Object.keys(errs).length === 0
+  }
+
+  const registerInstitution = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!validateReg()) return
+    if (!regFb.start('Creating your account...')) return
+    try {
+      const { confirm: _confirm, ...payload } = reg
+      await api.post('/institutions/register', { ...payload, admin_password: reg.password })
+      regFb.success('Account created', 'Your institution account has been created and is awaiting System Administrator approval. You will be able to sign in after approval.')
+      setReg({ name: '', crn: '', email: '', phone: '', address: '', password: '', confirm: '' })
+      setRegErrors({})
+    } catch (err: any) {
+      regFb.error(friendlyError(err, 'We could not create the account. Please review your details and try again.'), 'Registration failed')
+    }
+  }
+
+  const setRegField = (k: keyof typeof reg) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setReg({ ...reg, [k]: e.target.value })
+    if (regErrors[k]) setRegErrors({ ...regErrors, [k]: '' })
+  }
+  const regErr = (k: string) => regErrors[k] ? <p className="text-xs text-red-600 mt-1.5" role="alert">{regErrors[k]}</p> : null
+
   return (
     <div className="min-h-screen app-bg flex">
       {/* Hero side */}
@@ -259,68 +307,170 @@ function Login({ onSuccess }: { onSuccess: (me: Me) => void }) {
         <div className="w-full max-w-md">
           <Link to="/" className="lg:hidden flex items-center gap-3 mb-8"><div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white"><Scale size={20} /></div><span className="font-semibold text-lg">Hyley</span></Link>
           <div className="surface-card p-7 sm:p-8">
-          <div className="mb-7">
-            <p className="text-[var(--primary)] font-semibold text-xs tracking-[0.2em] uppercase mb-2">Welcome back</p>
-            <h2 className="text-3xl font-bold text-[var(--text-main)] tracking-tight">Sign in</h2>
-            <p className="text-[var(--text-secondary)] mt-2">Access your Legal or Client workspace.</p>
-          </div>
-          <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[var(--muted)] border border-[var(--border)] mb-6">
-            <button onClick={() => setTab('staff')} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${tab==='staff'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Legal Official</button>
-            <button onClick={() => setTab('client')} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${tab==='client'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Client (CRN)</button>
-          </div>
-          <div className="mb-4">{fb.NoticeBox}</div>
-          {stage === 'mfa' ? (
-            <form onSubmit={mfaLogin} className="space-y-5">
-              <div>
-                <label className="form-label" htmlFor="mfa-code">Verification code</label>
-                <input id="mfa-code" className="form-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={mfaOtp}
-                  onChange={e => { setMfaOtp(e.target.value.replace(/\D/g, '')); if (mfaFieldError) setMfaFieldError('') }}
-                  placeholder="6-digit code" aria-invalid={!!mfaFieldError} required autoFocus />
-                {mfaFieldError && <p className="text-xs text-red-600 mt-1.5" role="alert">{mfaFieldError}</p>}
-                <p className="text-xs text-[var(--text-secondary)] -mt-1">Enter the code sent to {challenge.hint || 'your registered contact'}.</p>
-                {challenge.devCode && (
-                  <p className="text-xs rounded-xl border border-[var(--border)] bg-[var(--muted)] px-3 py-2 mt-1">
-                    Development mode — your code is <span className="font-semibold">{challenge.devCode}</span>
-                  </p>
-                )}
-              </div>
-              <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and continue'}</button>
-              <button type="button" onClick={() => { setStage('credentials'); setMfaOtp(''); setMfaFieldError(''); fb.reset() }}
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-sm font-semibold text-[var(--text-main)] hover:bg-[var(--muted)] transition">Back to sign in</button>
-            </form>
-          ) : tab === 'staff' ? (
-            <form onSubmit={staffLogin} className="space-y-5">
-              <div><label className="form-label">Email address</label><input className="form-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@institution.co.tz" required /></div>
-              <div>
-                <label className="form-label">Password</label>
-                <div className="relative">
-                  <input className="form-input pr-16" type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" required />
-                  <button type="button" onClick={() => setShowPw(v=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--primary)]">{showPw ? 'Hide' : 'Show'}</button>
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[var(--muted)] border border-[var(--border)] mb-6">
+              <button type="button" onClick={() => switchMode('signin')} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${mode==='signin'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Sign in</button>
+              <button type="button" onClick={() => switchMode('signup')} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${mode==='signup'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Create account</button>
+            </div>
+
+            {mode === 'signin' ? (
+              <>
+                <div className="mb-7">
+                  <p className="text-[var(--primary)] font-semibold text-xs tracking-[0.2em] uppercase mb-2">Welcome back</p>
+                  <h2 className="text-3xl font-bold text-[var(--text-main)] tracking-tight">Sign in</h2>
+                  <p className="text-[var(--text-secondary)] mt-2">Access your Legal or Client workspace.</p>
                 </div>
-              </div>
-              <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Signing you in...' : 'Sign in securely'}</button>
-              <div className="flex justify-between text-sm pt-1"><Link to="/forgot-password" className="text-[var(--primary)] font-medium hover:underline">Forgot password?</Link><Link to="/register" className="text-[var(--primary)] font-medium hover:underline">Register institution</Link></div>
-              <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">Legal official or staff member? Your institution administrator creates your account. Contact your institution for access.</p>
-            </form>
-          ) : (
-            !otpSent ? (
-              <form onSubmit={requestOtp} className="space-y-5">
-                <div><label className="form-label">Client CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} placeholder="CRN provided by your institution" required /></div>
-                <p className="text-xs text-[var(--text-secondary)] -mt-2">We will send a one-time code to your registered contact.</p>
-                <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Sending secure code...' : 'Send secure code'}</button>
-                <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">New client? Your legal institution creates your account and provides your CRN. Contact your institution for access.</p>
-              </form>
+                <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[var(--muted)] border border-[var(--border)] mb-6">
+                  <button type="button" onClick={() => { setTab('staff'); fb.reset() }} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${tab==='staff'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Legal Official</button>
+                  <button type="button" onClick={() => { setTab('client'); fb.reset() }} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${tab==='client'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Client (CRN)</button>
+                </div>
+                <div className="mb-4">{fb.NoticeBox}</div>
+                {stage === 'mfa' ? (
+                  <form onSubmit={mfaLogin} className="space-y-5">
+                    <div>
+                      <label className="form-label" htmlFor="mfa-code">Verification code</label>
+                      <input id="mfa-code" className="form-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={mfaOtp}
+                        onChange={e => { setMfaOtp(e.target.value.replace(/\D/g, '')); if (mfaFieldError) setMfaFieldError('') }}
+                        placeholder="6-digit code" aria-invalid={!!mfaFieldError} required autoFocus />
+                      {mfaFieldError && <p className="text-xs text-red-600 mt-1.5" role="alert">{mfaFieldError}</p>}
+                      <p className="text-xs text-[var(--text-secondary)] mt-2">Enter the code sent to {challenge.hint || 'your registered contact'}.</p>
+                      {challenge.devCode && (
+                        <p className="text-xs rounded-xl border border-[var(--border)] bg-[var(--muted)] px-3 py-2 mt-1">
+                          Development mode — your code is <span className="font-semibold">{challenge.devCode}</span>
+                        </p>
+                      )}
+                    </div>
+                    <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and continue'}</button>
+                    <button type="button" onClick={() => { setStage('credentials'); setMfaOtp(''); setMfaFieldError(''); fb.reset() }}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-sm font-semibold text-[var(--text-main)] hover:bg-[var(--muted)] transition">Back to sign in</button>
+                  </form>
+                ) : tab === 'staff' ? (
+                  <form onSubmit={staffLogin} className="space-y-5">
+                    <div><label className="form-label">Email address</label><input className="form-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@institution.co.tz" required /></div>
+                    <div>
+                      <label className="form-label">Password</label>
+                      <div className="relative">
+                        <input className="form-input pr-16" type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" required />
+                        <button type="button" onClick={() => setShowPw(v=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--primary)]">{showPw ? 'Hide' : 'Show'}</button>
+                      </div>
+                    </div>
+                    <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Signing you in...' : 'Sign in securely'}</button>
+                    <div className="flex justify-between text-sm pt-1">
+                      <Link to="/forgot-password" className="text-[var(--primary)] font-medium hover:underline">Forgot password?</Link>
+                      <button type="button" onClick={() => { setSignupType('legal_official'); switchMode('signup') }} className="text-[var(--primary)] font-medium hover:underline">Don&apos;t have an account? Sign up</button>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">Legal official or staff member? Your institution administrator creates your account. Contact your institution for access.</p>
+                  </form>
+                ) : (
+                  !otpSent ? (
+                    <form onSubmit={requestOtp} className="space-y-5">
+                      <div><label className="form-label">Client CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} placeholder="CRN provided by your institution" required /></div>
+                      <p className="text-xs text-[var(--text-secondary)] -mt-2">We will send a one-time code to your registered contact.</p>
+                      <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Sending secure code...' : 'Send secure code'}</button>
+                      <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--border)] text-xs text-[var(--text-secondary)]">
+                        <span>Need access? Contact your institution for a CRN.</span>
+                        <button type="button" onClick={() => { setSignupType('client'); switchMode('signup') }} className="text-[var(--primary)] font-medium hover:underline whitespace-nowrap">Sign up</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form onSubmit={clientLogin} className="space-y-5">
+                      <div><label className="form-label">CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} required /></div>
+                      <div><label className="form-label">OTP code</label><input className="form-input" value={otp} onChange={e => setOtp(e.target.value)} placeholder="Enter the 6-digit code" required /></div>
+                      <div><label className="form-label">PIN (optional)</label><input className="form-input" type="password" value={pin} onChange={e => setPin(e.target.value)} placeholder="Your PIN if set" /></div>
+                      <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and sign in'}</button>
+                      <button type="button" onClick={() => setOtpSent(false)} className="text-sm text-[var(--primary)] font-medium hover:underline">Use a different CRN</button>
+                      <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--border)] text-xs text-[var(--text-secondary)]">
+                        <span>Need access? Contact your institution for a CRN.</span>
+                        <button type="button" onClick={() => { setSignupType('client'); switchMode('signup') }} className="text-[var(--primary)] font-medium hover:underline whitespace-nowrap">Sign up</button>
+                      </div>
+                    </form>
+                  )
+                )}
+              </>
             ) : (
-              <form onSubmit={clientLogin} className="space-y-5">
-                <div><label className="form-label">CRN</label><input className="form-input" value={crn} onChange={e => setCrn(e.target.value)} required /></div>
-                <div><label className="form-label">OTP code</label><input className="form-input" value={otp} onChange={e => setOtp(e.target.value)} placeholder="Enter the 6-digit code" required /></div>
-                <div><label className="form-label">PIN (optional)</label><input className="form-input" type="password" value={pin} onChange={e => setPin(e.target.value)} placeholder="Your PIN if set" /></div>
-                <button disabled={submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">{submitting ? 'Verifying...' : 'Verify and sign in'}</button>
-                <button type="button" onClick={() => setOtpSent(false)} className="text-sm text-[var(--primary)] font-medium hover:underline">Use a different CRN</button>
-                <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--border)]">New client? Your legal institution creates your account and provides your CRN. Contact your institution for access.</p>
-              </form>
-            )
-          )}
+              <>
+                <div className="mb-6">
+                  <p className="text-[var(--primary)] font-semibold text-xs tracking-[0.2em] uppercase mb-2">Get started</p>
+                  <h2 className="text-3xl font-bold text-[var(--text-main)] tracking-tight">Create account</h2>
+                  <p className="text-[var(--text-secondary)] mt-2">Choose your account type to continue.</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[var(--muted)] border border-[var(--border)] mb-5">
+                  <button type="button" onClick={() => { setSignupType('legal_official'); regFb.reset() }} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${signupType==='legal_official'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Legal Official</button>
+                  <button type="button" onClick={() => { setSignupType('client'); regFb.reset() }} className={`px-3 py-2.5 rounded-lg text-sm font-semibold transition ${signupType==='client'?'bg-[var(--card)] shadow-sm text-[var(--text-main)] border border-[var(--border)]':'text-[var(--text-secondary)] hover:text-[var(--text-main)]'}`}>Client</button>
+                </div>
+
+                <div className="mb-4">{regFb.NoticeBox}</div>
+
+                {signupType === 'legal_official' ? (
+                  <form onSubmit={registerInstitution} noValidate className="space-y-4">
+                    <div>
+                      <label className="form-label" htmlFor="su-name">Institution name</label>
+                      <input id="su-name" className="form-input" value={reg.name} onChange={setRegField('name')} aria-invalid={!!regErrors.name} required />
+                      {regErr('name')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="su-crn">Institution CRN / Registration No.</label>
+                      <input id="su-crn" className="form-input" value={reg.crn} onChange={setRegField('crn')} aria-invalid={!!regErrors.crn} required />
+                      {regErr('crn')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="su-email">Official email</label>
+                      <input id="su-email" className="form-input" type="email" autoComplete="email" value={reg.email} onChange={setRegField('email')} placeholder="you@institution.co.tz" aria-invalid={!!regErrors.email} required />
+                      {regErr('email')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="form-label" htmlFor="su-phone">Phone</label>
+                        <input id="su-phone" className="form-input" type="tel" autoComplete="tel" value={reg.phone} onChange={setRegField('phone')} />
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="su-address">Address</label>
+                        <input id="su-address" className="form-input" value={reg.address} onChange={setRegField('address')} />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="su-password">Administrator password</label>
+                      <div className="relative">
+                        <input id="su-password" className="form-input pr-16" type={showRegPw ? 'text' : 'password'} autoComplete="new-password" value={reg.password} onChange={setRegField('password')} aria-invalid={!!regErrors.password} required />
+                        <button type="button" onClick={() => setShowRegPw(v=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--primary)]">{showRegPw ? 'Hide' : 'Show'}</button>
+                      </div>
+                      {regErr('password')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="su-confirm">Confirm password</label>
+                      <input id="su-confirm" className="form-input" type={showRegPw ? 'text' : 'password'} autoComplete="new-password" value={reg.confirm} onChange={setRegField('confirm')} aria-invalid={!!regErrors.confirm} required />
+                      {regErr('confirm')}
+                    </div>
+                    <div className="rounded-xl bg-[var(--muted)] p-3 text-xs text-[var(--text-secondary)] leading-relaxed">
+                      This creates the institution administrator account (minimum 8 characters). Your institution will be able to sign in after System Administrator approval.
+                    </div>
+                    <button type="submit" disabled={regFb.submitting} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 shadow-sm transition">
+                      {regFb.submitting ? 'Creating your account...' : 'Create account'}
+                    </button>
+                    <p className="text-sm text-[var(--text-secondary)] text-center">Already have an account? <button type="button" onClick={() => { setTab('staff'); switchMode('signin') }} className="text-[var(--primary)] font-medium hover:underline">Sign in</button></p>
+                  </form>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 p-4">
+                      <p className="text-sm font-semibold text-[var(--text-main)]">Client access is issued by your legal institution</p>
+                      <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
+                        Client accounts are not self-registered. Your legal institution creates your account and provides your CRN (Client Reference Number). Once you have your CRN, you can sign in securely using a one-time code.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="su-client-crn">Your CRN (if already issued)</label>
+                      <input id="su-client-crn" className="form-input" value={crn} onChange={e => setCrn(e.target.value)} placeholder="Enter your CRN" />
+                      <p className="text-xs text-[var(--text-secondary)] mt-2">Have a CRN? Continue to sign in to request your secure code.</p>
+                    </div>
+                    <button type="button" onClick={() => { setTab('client'); switchMode('signin'); setOtpSent(false); fb.reset() }} className="w-full rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] px-4 py-3 text-sm font-semibold text-white shadow-sm transition">
+                      Continue to client sign in
+                    </button>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">If you don&apos;t have a CRN, contact your legal institution to be registered.</p>
+                    <p className="text-sm text-[var(--text-secondary)] text-center pt-1">Already have an account? <button type="button" onClick={() => { setTab('client'); switchMode('signin') }} className="text-[var(--primary)] font-medium hover:underline">Sign in</button></p>
+                  </div>
+                )}
+              </>
+            )}
           </div>
           <p className="mt-6 text-xs text-[var(--text-secondary)] text-center">Protected by role-based access, audit logging and tenant isolation.</p>
         </div>
@@ -479,8 +629,8 @@ function UserPlatformInner() {
   return (
     <Routes>
       <Route path="/" element={me ? <Navigate to={isClient(me) ? '/client' : isStaff(me) ? '/legal-official' : '/'} replace /> : <Landing />} />
-      <Route path="/login" element={me ? <Navigate to={isClient(me) ? '/client' : '/legal-official'} replace /> : <Login onSuccess={(m) => setMe(m)} />} />
-      <Route path="/register" element={<Register />} />
+      <Route path="/login" element={me ? <Navigate to={isClient(me) ? '/client' : '/legal-official'} replace /> : <Login onSuccess={(m) => setMe(m)} initialMode="signin" />} />
+      <Route path="/register" element={me ? <Navigate to={isClient(me) ? '/client' : '/legal-official'} replace /> : <Login onSuccess={(m) => setMe(m)} initialMode="signup" />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/legal-official/*" element={me && isStaff(me) ? <LegalWorkspace me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />
       <Route path="/client/*" element={me && isClient(me) ? <ClientWorkspace me={me} onLogout={logout} /> : <Navigate to="/login" replace />} />

@@ -199,7 +199,7 @@ def initialize_database() -> None:
         return
 
     from .core.database import SessionLocal
-    from .core.seed import seed_database
+    from .core.seed import seed_database, bootstrap_system_admin
 
     logger.info("Applying database migrations...")
     _run_database_migrations()
@@ -209,8 +209,10 @@ def initialize_database() -> None:
     try:
         seed_database(db)
         logger.info("Reference data seeded (roles, permissions, plans)")
+        bootstrap_system_admin(db)
+        logger.info("System administrator bootstrap check completed")
     except Exception:
-        logger.exception("Reference data seeding failed")
+        logger.exception("Reference data seeding/bootstrap failed")
         db.rollback()
         raise
     finally:
