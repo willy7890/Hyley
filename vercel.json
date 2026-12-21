@@ -1,8 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build",
-  "devCommand": "npm run dev",
   "framework": "vite",
-  "root": "portals/main",
-  "postBuildCommand": "echo 'Build complete — portals/main deployed'"
+  "installCommand": "cd portals/main && npm install",
+  "buildCommand": "cd portals/main && npm run build",
+  "outputDirectory": "portals/main/dist",
+  "devCommand": "cd portals/main && npm run dev",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

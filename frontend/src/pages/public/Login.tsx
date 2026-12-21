@@ -136,8 +136,17 @@ export default function Login({ onDone }: { onDone: () => Promise<void> | void }
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#0B1420] text-[#F5F7FA]"
-      style={{ background: 'radial-gradient(900px 560px at 50% 82%, rgba(18,116,112,0.22), transparent 62%), linear-gradient(180deg, #0A1522 0%, #0C1A28 58%, #0D2230 100%)' }}>
+    <div className="relative min-h-screen overflow-hidden bg-[#0B1420] text-[#F5F7FA]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-cover opacity-55"
+        style={{ backgroundImage: "url('/images/hyley-justice-hero.jpeg')", backgroundPosition: '68% 30%' }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ background: 'linear-gradient(90deg, rgba(7,14,24,0.96) 0%, rgba(7,14,24,0.88) 32%, rgba(7,14,24,0.52) 60%, rgba(7,14,24,0.30) 100%), linear-gradient(180deg, rgba(7,14,24,0.88) 0%, rgba(7,14,24,0.30) 38%, rgba(9,17,28,0.88) 82%, #0B1420 100%), radial-gradient(900px 560px at 42% 78%, rgba(18,116,112,0.28), transparent 62%)' }}
+      />
       <NightBackdrop />
       <div className="relative z-10 flex min-h-screen flex-col">
         <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-5">
@@ -163,8 +172,8 @@ export default function Login({ onDone }: { onDone: () => Promise<void> | void }
         </header>
 
         <main className="flex flex-1 items-center justify-center px-6 py-10">
-          <div className="w-full max-w-[380px]">
-            <h1 className="text-[34px] font-semibold leading-tight tracking-[-0.02em]" style={{ color: '#F4F8FA', fontFamily: 'Poppins, Inter, sans-serif' }}>
+          <div className="w-full max-w-[400px] rounded-2xl border border-white/10 bg-[#0A1420]/60 p-6 shadow-[0_30px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:p-7">
+            <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.02em]" style={{ color: '#F4F8FA', fontFamily: 'Poppins, Inter, sans-serif' }}>
               {stage === 'otp' ? 'Verify your sign in' : 'Welcome back'}
             </h1>
             <p className="mb-8 mt-2 text-sm leading-6 text-[#93A6B2]">
@@ -282,11 +291,13 @@ export default function Login({ onDone }: { onDone: () => Promise<void> | void }
               )}
             </form>
 
-            <div className="mt-6 flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#76CFC3]" />
-              <p className="text-xs leading-6 text-[#8FA2AE]">
-                This portal is for authorized system administration only. Access is monitored and recorded for security.
-              </p>
+            <div className="mt-6 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7E919D]">Security</p>
+              <ul className="mt-2.5 grid gap-2 text-[11.5px] leading-5 text-[#8FA2AE]">
+                <li className="flex items-center gap-2"><ShieldCheck size={12} className="shrink-0 text-[#76CFC3]" /> Multi-factor protected sign-in</li>
+                <li className="flex items-center gap-2"><Lock size={12} className="shrink-0 text-[#76CFC3]" /> Role-restricted administrative access</li>
+                <li className="flex items-center gap-2"><KeyRound size={12} className="shrink-0 text-[#76CFC3]" /> Sensitive actions are recorded in the audit log</li>
+              </ul>
             </div>
           </div>
         </main>
