@@ -53,7 +53,7 @@ export function workspaceFor(me: Me | null | undefined): 'client' | 'legal' | nu
 }
 
 export function adminPortalUrl(): string {
-  return (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3000' : '/admin')
+  return (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010' : '/admin')
 }
 
 export function useSession() {

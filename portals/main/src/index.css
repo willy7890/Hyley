@@ -1,4 +1,0 @@
-/* App-level extras only.
-   The Hyley design system lives in @shared/theme.css (imported first in main.tsx). */
-
-html { scroll-behavior: smooth; }
