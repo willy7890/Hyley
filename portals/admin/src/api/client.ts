@@ -45,7 +45,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
       return api<T>(path, options, false)
     }
     tokenStore.clear()
-    window.location.href = '/login'
+    window.location.href = '/admin/login'
     throw new ApiError(401, 'Session expired. Please sign in again.')
   }
 
@@ -58,7 +58,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
       else if (Array.isArray(d)) msg = d.map((x: any) => x?.msg || x?.message || JSON.stringify(x)).join('; ')
       else msg = b?.error?.message || msg
     } catch {}
-    if (res.status === 401) { tokenStore.clear(); if (window.location.pathname !== '/login') window.location.href = '/login' }
+    if (res.status === 401) { tokenStore.clear(); if (window.location.pathname !== '/admin/login') window.location.href = '/admin/login' }
     throw new ApiError(res.status, msg)
   }
   if (res.status === 204) return undefined as T

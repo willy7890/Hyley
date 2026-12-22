@@ -164,7 +164,7 @@ export default function Login({ onDone }: { onDone: () => Promise<void> | void }
           <nav className="flex items-center gap-2.5" aria-label="Primary">
             <a className={navPill} href={publicHref('/')}>Home</a>
             <a className={navPill} href={publicHref('/#about')}>About</a>
-            <Link className={navPill} to="/login">Login</Link>
+            <Link className={navPill} to="/admin/login">Login</Link>
             <a className="inline-flex items-center rounded-full bg-gradient-to-r from-[#F7A8C4] via-[#C39BF7] to-[#A78BFA] px-5 py-2 text-[13.5px] font-semibold text-[#231035] transition hover:brightness-105" href={publicHref('/register')}>
               Get started
             </a>

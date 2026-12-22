@@ -4,14 +4,15 @@ export type Theme = "light" | "dark"
 export type Accent = "green" | "brown" | "gold" | "gray"
 
 export const ACCENTS: { id: Accent; label: string; color: string }[] = [
-  { id: "green", label: "Teal", color: "#76CFC3" },
-  { id: "brown", label: "Rose", color: "#D58AAE" },
-  { id: "gold", label: "Amber", color: "#E3B778" },
-  { id: "gray", label: "Slate", color: "#A8B6C6" },
+  { id: "green", label: "Teal", color: "#168F88" },
+  { id: "brown", label: "Rose", color: "#B85C86" },
+  { id: "gold", label: "Amber", color: "#A8761F" },
+  { id: "gray", label: "Slate", color: "#5A6B7E" },
 ]
 
 type ThemeContextValue = {
   theme: Theme
+  setTheme: (theme: Theme) => void
   toggle: () => void
   accent: Accent
   setAccent: (accent: Accent) => void
@@ -51,6 +52,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{
       theme,
+      setTheme,
       toggle: () => setTheme(t => (t === "dark" ? "light" : "dark")),
       accent,
       setAccent: setAccentState,
@@ -66,28 +68,85 @@ export function useTheme() {
   return ctx
 }
 
+function SunIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </svg>
+  )
+}
+
+function MoonIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+    </svg>
+  )
+}
+
+/** Light / dark segmented control used on Settings pages. */
+export function ThemeModePicker() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <div className="segmented" role="group" aria-label="Color mode">
+      <button
+        type="button"
+        onClick={() => setTheme("light")}
+        aria-pressed={theme === "light"}
+        className={`segmented-btn ${theme === "light" ? "segmented-btn--active" : ""}`}
+      >
+        <SunIcon /> Light
+      </button>
+      <button
+        type="button"
+        onClick={() => setTheme("dark")}
+        aria-pressed={theme === "dark"}
+        className={`segmented-btn ${theme === "dark" ? "segmented-btn--active" : ""}`}
+      >
+        <MoonIcon /> Dark
+      </button>
+    </div>
+  )
+}
+
 /** Reusable colour-swatch picker — drop it on any Settings page. */
 export function AccentPicker() {
   const { accent, setAccent } = useTheme()
   return (
-    <div className="flex flex-wrap gap-3">
+    <div className="swatch-grid" role="group" aria-label="Accent color">
       {ACCENTS.map(a => (
         <button
           key={a.id}
           type="button"
           onClick={() => setAccent(a.id)}
-          title={`Use ${a.label} theme`}
-          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition ${
-            accent === a.id
-              ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--text-main)] shadow-sm"
-              : "border-[var(--border)] bg-[var(--card)] text-[var(--text-secondary)] hover:bg-[var(--muted)]"
-          }`}
+          title={`Use ${a.label} accent`}
+          aria-pressed={accent === a.id}
+          className={`swatch ${accent === a.id ? "swatch--active" : ""}`}
         >
-          <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: a.color }} />
+          <span className="swatch-dot" style={{ backgroundColor: a.color }} />
           {a.label}
-          {accent === a.id && <span className="ml-1 text-[var(--primary)]">✓</span>}
+          {accent === a.id && <span aria-hidden="true">✓</span>}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** Combined appearance panel: color mode + accent. */
+export function AppearancePanel() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div>
+        <p className="form-label">Color mode</p>
+        <ThemeModePicker />
+        <p className="mt-2 text-xs text-[var(--text-secondary)]">Applies instantly and is remembered on this device.</p>
+      </div>
+      <div>
+        <p className="form-label">Accent color</p>
+        <AccentPicker />
+        <p className="mt-2 text-xs text-[var(--text-secondary)]">Fine-tunes highlights, active navigation and focus rings.</p>
+      </div>
     </div>
   )
 }

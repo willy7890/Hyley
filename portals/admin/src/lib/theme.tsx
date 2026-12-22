@@ -4,10 +4,10 @@ export type Theme = "light" | "dark"
 export type Accent = "green" | "brown" | "gold" | "gray"
 
 export const ACCENTS: { id: Accent; label: string; color: string }[] = [
-  { id: "green", label: "Green", color: "#14A800" },
-  { id: "brown", label: "Brown", color: "#8B5E3C" },
-  { id: "gold", label: "Gold", color: "#A67C00" },
-  { id: "gray", label: "Gray", color: "#4B5563" },
+  { id: "green", label: "Teal", color: "#168F88" },
+  { id: "brown", label: "Rose", color: "#B85C86" },
+  { id: "gold", label: "Amber", color: "#A8761F" },
+  { id: "gray", label: "Slate", color: "#5A6B7E" },
 ]
 
 interface ThemeContextValue {

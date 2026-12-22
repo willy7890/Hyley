@@ -1,5 +1,10 @@
 {
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/admin/assets/:path*", "destination": "/assets/:path*" },
+    { "source": "/admin/images/:path*", "destination": "/images/:path*" },
+    { "source": "/admin/favicon.svg", "destination": "/favicon.svg" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/admin/:path*", "destination": "/index.html" },
+    { "source": "/", "destination": "/index.html" }
   ]
 }
