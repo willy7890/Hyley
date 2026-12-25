@@ -17,7 +17,7 @@ type Refund = {
   [key: string]: any
 }
 
-function money(value: number | string | undefined, currency = 'USD') {
+function money(value: number | string | undefined, currency = 'TZS') {
   const n = Number(value || 0)
   return `${currency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
@@ -52,7 +52,7 @@ export default function Refunds() {
           </div>
           <div className="surface-card p-5">
             <p className="text-sm text-muted-foreground">Total amount (loaded)</p>
-            <p className="mt-2 text-2xl font-bold" style={{ color: 'var(--primary)' }}>{money(totalAmount, items[0]?.currency || 'USD')}</p>
+            <p className="mt-2 text-2xl font-bold" style={{ color: 'var(--primary)' }}>{money(totalAmount, items[0]?.currency || 'TZS')}</p>
             <p className="mt-1 text-xs text-muted-foreground">{completed} completed/approved</p>
           </div>
         </div>
@@ -81,7 +81,7 @@ export default function Refunds() {
                     <tr key={r.id} className="hover:bg-accent/40">
                       <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(r.created_at)}</td>
                       <td className="px-4 py-3 text-sm font-mono text-xs text-muted-foreground">{r.reference || r.id.slice(0, 8)}</td>
-                      <td className="px-4 py-3 text-sm font-medium">{money(r.amount, r.currency || 'USD')}</td>
+                      <td className="px-4 py-3 text-sm font-medium">{money(r.amount, r.currency || 'TZS')}</td>
                       <td className="px-4 py-3 text-sm"><span className={statusClass(r.status || 'pending')}>{r.status || 'Pending'}</span></td>
                       <td className="px-4 py-3 text-sm text-muted-foreground max-w-[320px] truncate">{r.reason || '—'}</td>
                       <td className="px-4 py-3 text-sm font-mono text-xs text-muted-foreground">{r.invoice_id ? r.invoice_id.slice(0, 8) : '—'}</td>

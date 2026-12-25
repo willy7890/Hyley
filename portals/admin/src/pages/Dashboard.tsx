@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Building2, Users, Briefcase, CreditCard, DollarSign, HeartPulse,
+  Building2, Users, Briefcase, CreditCard, Wallet, HeartPulse,
   AlertTriangle, FileText, Database, ArrowRight, RefreshCw, ShieldCheck,
   Activity, Clock3, CheckCircle2,
 } from 'lucide-react'
@@ -27,7 +27,7 @@ type DashboardData = {
 
 function money(value: number | string | undefined) {
   const n = Number(value || 0)
-  return `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return `TZS ${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
 }
 
 function bytesLabel(bytes?: number) {
@@ -71,7 +71,7 @@ function MetricCard({
 const quickLinks = [
   { to: '/admin/verification', label: 'Institution Verification', desc: 'Review pending registrations and documents', icon: <ShieldCheck className="h-4 w-4" /> },
   { to: '/admin/users', label: 'Users & Access', desc: 'Manage accounts and role assignments', icon: <Users className="h-4 w-4" /> },
-  { to: '/admin/payments', label: 'Payments', desc: 'Invoices and financial ledger activity', icon: <DollarSign className="h-4 w-4" /> },
+  { to: '/admin/payments', label: 'Payments', desc: 'Invoices and financial ledger activity', icon: <Wallet className="h-4 w-4" /> },
   { to: '/admin/audit', label: 'Audit Logs', desc: 'Trace sensitive administrative actions', icon: <Activity className="h-4 w-4" /> },
 ]
 
@@ -129,7 +129,7 @@ export default function Dashboard() {
           <MetricCard label="Institutions" value={data?.total_institutions ?? '—'} detail={`${approvedCount} approved · ${pendingCount} awaiting review`} icon={<Building2 className="h-5 w-5" />} accent />
           <MetricCard label="Users" value={data?.total_users ?? '—'} detail="Registered platform accounts" icon={<Users className="h-5 w-5" />} />
           <MetricCard label="Cases" value={data?.total_cases ?? '—'} detail={`${data?.total_clients ?? 0} client records`} icon={<Briefcase className="h-5 w-5" />} />
-          <MetricCard label="Confirmed Revenue" value={revenue ? money(revenue.confirmed_total) : 'Restricted'} detail={revenue?.currency_note || 'Confirmed payments only'} icon={<DollarSign className="h-5 w-5" />} accent />
+          <MetricCard label="Confirmed Revenue" value={revenue ? money(revenue.confirmed_total) : 'Restricted'} detail={revenue?.currency_note || 'Confirmed payments only'} icon={<Wallet className="h-5 w-5" />} accent />
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-8">
@@ -220,7 +220,7 @@ export default function Dashboard() {
                     {revenue ? money(revenue.confirmed_total) : 'Restricted / unavailable'}
                   </p>
                 </div>
-                <DollarSign className="h-5 w-5" style={{ color: 'var(--primary)' }} />
+                <Wallet className="h-5 w-5" style={{ color: 'var(--primary)' }} />
               </div>
               {revenue?.by_currency && Object.keys(revenue.by_currency).length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">

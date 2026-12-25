@@ -100,8 +100,9 @@ function Shell() {
   const homePath = base || '/'
   const itemPath = (to: string) => (to ? `${base}${to}` : homePath)
   const activeItem = nav.find(item => (item.to === '/' ? pathname === homePath : pathname.startsWith(`${base}${item.to}`)))
-  const isSystemAdmin = Boolean(me?.is_superadmin) || (me?.roles || []).includes('SUPER_ADMIN')
-  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010/admin/' : '/admin')
+  // Backend-verified flag only: set solely for the configured SUPER_ADMIN_EMAIL account.
+  const isSystemAdmin = Boolean(me?.is_superadmin)
+  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || '/admin'
   return (
     <div className="min-h-screen app-bg text-[var(--foreground)] flex">
       <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 w-72 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>

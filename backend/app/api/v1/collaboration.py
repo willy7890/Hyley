@@ -96,6 +96,8 @@ async def upload_document(
         case = get_accessible_case(db, case_id, current)
         institution_id = case.institution_id
 
+    # Read-only mode after subscription grace expiry blocks new uploads.
+    enforce_subscription_writable(db, institution_id)
     content = await file.read()
     if len(content) > MAX_FILE_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 25MB)")

@@ -12,7 +12,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from jose import JWTError
 
-from .config import SECRET_KEY, ALGORITHM, SYSTEM_ADMIN_EMAIL
+from .config import SECRET_KEY, ALGORITHM, SUPER_ADMIN_EMAIL
 from .database import get_db
 from .permissions import has_permission
 from .security import decode_token
@@ -127,7 +127,7 @@ def require_system_admin_account() -> Callable:
     """
     def dependency(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
         normalized = (current.email or "").strip().lower()
-        if not SYSTEM_ADMIN_EMAIL or normalized != SYSTEM_ADMIN_EMAIL:
+        if not SUPER_ADMIN_EMAIL or normalized != SUPER_ADMIN_EMAIL:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator account required")
         # Defense in depth: ensure this identity is actually a system admin account.
         if not current.is_superadmin and "SUPER_ADMIN" not in (current.role_codes or []) and "SYSTEM_ADMINISTRATOR" not in (current.role_codes or []):

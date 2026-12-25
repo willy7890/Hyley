@@ -53,7 +53,10 @@ export function workspaceFor(me: Me | null | undefined): 'client' | 'legal' | nu
 }
 
 export function adminPortalUrl(): string {
-  return (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010/admin/' : '/admin')
+  // Same-origin /admin in every environment (dev server proxies it to the
+  // admin app; production serves the assembled admin build there). An
+  // explicit VITE_ADMIN_URL overrides for separately deployed origins.
+  return (import.meta as any).env?.VITE_ADMIN_URL || '/admin'
 }
 
 export function useSession() {

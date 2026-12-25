@@ -71,7 +71,9 @@ export interface Plan {
   id: string
   code: string
   name: string
-  price_monthly: number | string
+  price_monthly: number | string | null
+  price_monthly_custom?: boolean
+  currency?: string
   features: Record<string, boolean | string | number>
   limits: Record<string, number>
 }

@@ -31,3 +31,5 @@ services:
         sync: false
       LIVEKIT_API_SECRET:
         sync: false
+      SUPER_ADMIN_EMAIL:
+        sync: false

@@ -169,7 +169,7 @@ function Login({ onSuccess, initialMode = 'signin' }: { onSuccess: (me: Me) => v
     const me = await api.get<Me>('/auth/me')
     if (isAdminOnly(me)) {
       fb.success('Login successful!', 'Redirecting you to System Administration...')
-      const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010/admin/' : '/admin')
+      const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || '/admin'
       // Keep the confirmation visible, then hand off to the authorized admin workspace.
       setTimeout(() => { window.location.assign(adminUrl) }, 900)
       return true

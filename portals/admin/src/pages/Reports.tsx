@@ -21,7 +21,7 @@ type DashboardData = {
 
 type Refund = { id: string; amount?: number | string; currency?: string; status?: string; created_at?: string; [k: string]: any }
 
-function money(value: number | string | undefined, currency = 'USD') {
+function money(value: number | string | undefined, currency = 'TZS') {
   const n = Number(value || 0)
   return `${currency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
@@ -94,7 +94,7 @@ export default function Reports() {
           </div>
           <div className="surface-card p-5">
             <div className="flex items-center justify-between"><p className="text-sm text-muted-foreground">Refunds (loaded)</p><RotateCcw className="h-4 w-4 text-muted-foreground" /></div>
-            <p className="mt-2 text-2xl font-bold text-foreground">{money(totalRefunds, refItems[0]?.currency || 'USD')}</p>
+            <p className="mt-2 text-2xl font-bold text-foreground">{money(totalRefunds, refItems[0]?.currency || 'TZS')}</p>
             <p className="mt-1 text-xs text-muted-foreground">{refItems.length} refund record(s)</p>
           </div>
         </div>
@@ -135,7 +135,7 @@ export default function Reports() {
               <StatRow label="Total billed" value={money(totalBilled)} />
               <StatRow label="Total paid (invoice amount)" value={money(totalPaid)} />
               <StatRow label="Refund records" value={refItems.length} />
-              <StatRow label="Total refunds" value={money(totalRefunds, refItems[0]?.currency || 'USD')} />
+              <StatRow label="Total refunds" value={money(totalRefunds, refItems[0]?.currency || 'TZS')} />
               <StatRow label="Confirmed revenue (dashboard)" value={d?.revenue ? money(d.revenue.confirmed_total) : 'Restricted / unavailable'} />
             </div>
             {d?.revenue?.currency_note && <p className="mt-3 text-xs text-muted-foreground">{d.revenue.currency_note}</p>}
