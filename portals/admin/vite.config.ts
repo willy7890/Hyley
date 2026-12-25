@@ -10,12 +10,12 @@ export default defineConfig({
   base: process.env.ADMIN_BASE_PATH || "/admin/",
   plugins: [react(), tailwindcss()],
   server: {
-    port: 3010,
+    port: 3011,
     host: true,
     strictPort: true,
   },
   preview: {
-    port: 3010,
+    port: 3011,
     host: true,
     strictPort: true,
   },

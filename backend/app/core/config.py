@@ -92,11 +92,19 @@ LIVEKIT_API_SECRET = _clean_env(os.getenv("LIVEKIT_API_SECRET"))
 # Upper bound for a participant token lifetime, in seconds (default 2h, max 12h).
 LIVEKIT_TOKEN_MAX_TTL_SECONDS = int(os.getenv("LIVEKIT_TOKEN_MAX_TTL_SECONDS", "7200"))
 
-# System Administrator bootstrap (authorized provisioning only).
-# When configured, startup ensures this account exists and is associated with the SYSTEM_ADMIN role.
-# No public registration path grants this role.
-AUTHORIZED_SYSTEM_ADMIN_EMAIL = "wilbardmagaso777@gmail.com"
-BOOTSTRAP_ADMIN_EMAIL = (os.getenv("BOOTSTRAP_ADMIN_EMAIL") or AUTHORIZED_SYSTEM_ADMIN_EMAIL).strip().lower()
-SYSTEM_ADMIN_EMAIL = (os.getenv("SYSTEM_ADMIN_EMAIL") or "").strip().lower() or BOOTSTRAP_ADMIN_EMAIL
+# Super Administrator identity (authorized provisioning only).
+# The single account whose verified email matches SUPER_ADMIN_EMAIL receives
+# SUPER_ADMIN privileges. Never hardcode an email here; normalize trim+lowercase.
+# Legacy env names (SYSTEM_ADMIN_EMAIL / BOOTSTRAP_ADMIN_EMAIL) are accepted as
+# fallbacks for existing deployments. When none is configured, no account is
+# recognized as Super Admin (fail closed) and bootstrap provisioning is skipped.
+SUPER_ADMIN_EMAIL = (
+    _clean_env(os.getenv("SUPER_ADMIN_EMAIL"))
+    or _clean_env(os.getenv("SYSTEM_ADMIN_EMAIL"))
+    or _clean_env(os.getenv("BOOTSTRAP_ADMIN_EMAIL"))
+    or ""
+).lower()
+SYSTEM_ADMIN_EMAIL = SUPER_ADMIN_EMAIL  # backwards-compatible alias
+BOOTSTRAP_ADMIN_EMAIL = (_clean_env(os.getenv("BOOTSTRAP_ADMIN_EMAIL")) or SUPER_ADMIN_EMAIL or "").lower()
 BOOTSTRAP_ADMIN_PASSWORD = os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or None
 BOOTSTRAP_ADMIN_FULL_NAME = (os.getenv("BOOTSTRAP_ADMIN_FULL_NAME") or "System Administrator").strip()

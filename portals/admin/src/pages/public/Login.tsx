@@ -6,26 +6,14 @@ import NightBackdrop from '@/components/public/NightBackdrop'
 
 export type Me = { id?: string; full_name: string; email: string; roles: string[]; is_superadmin?: boolean }
 
-const SYSTEM_ADMIN_ROLE_CODES = [
-  'SUPER_ADMIN',
-  'SYSTEM_ADMINISTRATOR',
-  'INSTITUTION_VERIFICATION_OFFICER',
-  'FINANCIAL_ADMINISTRATOR',
-  'SUBSCRIPTION_BILLING_OFFICER',
-  'TECHNICAL_SUPPORT_OFFICER',
-  'SECURITY_ADMINISTRATOR',
-  'COMPLIANCE_AUDIT_OFFICER',
-  'CUSTOMER_RELATIONSHIP_OFFICER',
-]
-
-const AUTHORIZED_SYSTEM_ADMIN_EMAIL = 'wilbardmagaso777@gmail.com'
-
-export const isSystemAdmin = (me: Me | null) => {
-  if (!me) return false
-  if ((me.email || '').trim().toLowerCase() !== AUTHORIZED_SYSTEM_ADMIN_EMAIL) return false
-  if (me.is_superadmin) return true
-  return (me.roles || []).some((r) => SYSTEM_ADMIN_ROLE_CODES.includes(r))
-}
+/**
+ * Admin access is decided by the backend: /auth/me reports `is_superadmin`
+ * only for the account whose verified email matches the server-configured
+ * SUPER_ADMIN_EMAIL. The frontend never hardcodes that email and never
+ * trusts a role string supplied by the client; protected APIs additionally
+ * enforce the same check server-side on every request.
+ */
+export const isSystemAdmin = (me: Me | null) => Boolean(me?.is_superadmin)
 
 const inputClass = "h-12 w-full rounded-[10px] border border-transparent bg-[#F3F6F8] pl-10 pr-4 text-sm text-[#101B24] outline-none transition placeholder:text-[#8A969E] focus:border-[#76CFC3] focus:ring-[3px] focus:ring-[#76CFC3]/25"
 
