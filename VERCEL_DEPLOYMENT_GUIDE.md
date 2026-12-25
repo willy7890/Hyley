@@ -47,9 +47,19 @@ npm run build:web
 Development servers:
 
 ```bash
-npm run dev        # main app  -> http://localhost:3000
-npm run dev:admin  # admin app -> http://localhost:3010/admin/
+npm run dev        # main app + admin portal -> http://localhost:3000
+                   # admin portal at http://localhost:3000/admin/
+                   # (the frontend dev server auto-starts the admin app
+                   # internally and proxies /admin to it — no second
+                   # terminal, and no other port in the browser URL)
 ```
+
+If the Vercel project's Root Directory is set to `frontend` instead of the
+repository root, use `frontend/vercel.json`: it runs the same full
+`build:web` from the repo root, outputs `dist`, and rewrites `/admin/*` to
+the assembled admin build. Building only the `frontend` package produces a
+main-app-only deployment where `/admin` shows the main app's
+"not available at this address" notice.
 
 ## Optional standalone admin project
 
@@ -61,7 +71,10 @@ The admin portal can still be deployed separately:
 - **Output Directory:** `dist`
 
 Use `portals/admin/vercel.json` for its SPA rewrites. This is optional; the
-main deployment serves the admin portal at `/admin`.
+main deployment serves the admin portal at `/admin`. For a standalone admin
+deployment, also set `VITE_PUBLIC_URL` to the main app origin (for
+"back to site" links) and set `VITE_ADMIN_URL` on the *main* project to the
+admin origin so its System Administration link points there.
 
 ## Manual Vercel steps (remaining)
 
@@ -70,5 +83,5 @@ main deployment serves the admin portal at `/admin`.
 3. Confirm the backend `CORS_ORIGINS` includes `https://hyley.vercel.app`.
 4. Redeploy and verify `/admin`, `/admin/login`, `/admin/dashboard` (refresh on
    each) plus `/`, `/login`, `/client`, `/legal-official`.
-5. Ensure `BOOTSTRAP_ADMIN_EMAIL` / `SYSTEM_ADMIN_EMAIL` on the backend identify
-   the authorized administrator account (credentials stay backend-only).
+5. Ensure `SUPER_ADMIN_EMAIL` on the backend identifies the authorized
+   administrator account (credentials stay backend-only; never hardcode it).
