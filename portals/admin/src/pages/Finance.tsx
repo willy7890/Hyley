@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { useApi, formatDate, statusClass } from '@/api/useApi'
 import type { Paged, Invoice, LedgerEntry } from '@/api/types'
 
-function money(value: number | string, currency = 'USD') {
+function money(value: number | string, currency = 'TZS') {
   const n = Number(value || 0)
   return `${currency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }

@@ -288,7 +288,7 @@ class InvoiceCreate(BaseModel):
     client_id: UUID | None = None
     case_id: UUID | None = None
     amount: float = Field(gt=0)
-    currency: str = "USD"
+    currency: str = "TZS"
     description: str | None = None
     due_at: datetime | None = None
 

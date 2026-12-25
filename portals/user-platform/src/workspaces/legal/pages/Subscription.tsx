@@ -30,7 +30,7 @@ export default function SubscriptionPage() {
           <Card key={p.id} className="p-5 flex flex-col">
             <div className="text-sm font-semibold text-[var(--primary)] uppercase tracking-wide">{p.code}</div>
             <div className="text-2xl font-bold mt-2 text-[var(--text-main)]">{p.name}</div>
-            <div className="text-sm text-[var(--text-secondary)] mt-1">{Number(p.price_monthly) < 0 ? 'Custom' : formatMoney(p.price_monthly) + '/mo'}</div>
+            <div className="text-sm text-[var(--text-secondary)] mt-1">{p.price_monthly_custom || p.price_monthly === null || Number(p.price_monthly) < 0 ? 'Custom Pricing' : formatMoney(p.price_monthly) + ' / month'}</div>
             <ul className="mt-4 space-y-2 text-sm flex-1">
               {Object.entries(p.limits || {}).map(([k, v]) => (
                 <li key={k} className="flex gap-2 text-[var(--text-secondary)]"><Check size={15} className="text-[var(--primary)] mt-0.5 shrink-0" /><span><span className="text-[var(--text-main)]">{String(v)}</span> {k.replace(/_/g,' ')}</span></li>

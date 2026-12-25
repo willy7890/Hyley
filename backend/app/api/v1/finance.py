@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -10,9 +12,11 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, institution_scope, require_approved_institution, require_permission, require_system_permission, write_audit
+from sqlalchemy import func
+
 from app.models.entities import (
-    Case, Client, DisbursementRequest, Document, FinancialTransaction, InstitutionSubscription, Invoice,
-    Notification, Payment, Refund, Staff, SubscriptionPlan, User,
+    Case, Client, DisbursementRequest, Document, FinancialTransaction, Institution, InstitutionSubscription, Invoice,
+    Notification, Payment, Refund, Role, Staff, SubscriptionPayment, SubscriptionPlan, SupportMessage, SupportTicket, User,
 )
 from app.schemas import InvoiceCreate, InvoiceOut, Page, PaymentVerify, SubscriptionPlanOut
 
@@ -288,20 +292,21 @@ def reverse_ledger_entry(
 
 DEFAULT_LIMITS = {
     # SRS 9: Free 0 TZS/mo, 1 legal official, 1 registered client
-    "FREE": {"storage_gb": 1, "legal_officers": 1, "clients": 1, "signatures_per_month": 5},
-    # SRS 9: Compact 200,000 TZS/mo, 10 legal officials, 100 registered clients
-    "COMPACT": {"storage_gb": 10, "legal_officers": 10, "clients": 100, "signatures_per_month": 50},
-    # SRS 9: Ultimate 350,000 TZS/mo, 50 legal officials, 500 registered clients
-    "ULTIMATE": {"storage_gb": 100, "legal_officers": 50, "clients": 500, "signatures_per_month": 500},
-    # SRS 9: Enterprise custom pricing, unlimited legal officials, custom registered clients
-    "ENTERPRISE": {"storage_gb": 1000, "legal_officers": -1, "clients": None, "signatures_per_month": -1},
+    "FREE": {"storage_mb": 0, "legal_officers": 1, "clients": 1, "signatures_per_month": 5},
+    # SRS 9: Compact 200,000 TZS/mo, 10 legal officials, 100 clients, 100 MB storage
+    "COMPACT": {"storage_mb": 100, "legal_officers": 10, "clients": 100, "signatures_per_month": 50},
+    # SRS 9: Ultimate 350,000 TZS/mo, 50 legal officials, 500 clients, 1 GB storage
+    "ULTIMATE": {"storage_mb": 1024, "legal_officers": 50, "clients": 500, "signatures_per_month": 500},
+    # SRS 9: Enterprise custom pricing, unlimited legal officials, custom registered clients/storage
+    "ENTERPRISE": {"storage_mb": None, "legal_officers": -1, "clients": None, "signatures_per_month": -1},
 }
 
 
 def enforce_limit(db: Session, institution_id: UUID, limit_name: str, current_value: int) -> None:
     enforce_subscription_writable(db, institution_id)
     subscription = db.query(InstitutionSubscription).filter(
-        InstitutionSubscription.institution_id == institution_id
+        InstitutionSubscription.institution_id == institution_id,
+        InstitutionSubscription.status.notin_(["Pending", "Cancelled"]),
     ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
     code = subscription.plan.code if subscription and subscription.plan else "FREE"
     limits = (subscription.custom_limits or {}) if subscription else {}
@@ -351,8 +356,10 @@ STORAGE_LIMIT_BYTES = {
 
 
 def get_subscription_state(db: Session, institution_id: UUID) -> dict:
+    # Pending (unpaid) and cancelled purchases must never take effect.
     subscription = db.query(InstitutionSubscription).filter(
-        InstitutionSubscription.institution_id == institution_id
+        InstitutionSubscription.institution_id == institution_id,
+        InstitutionSubscription.status.notin_(["Pending", "Cancelled"]),
     ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
     now = datetime.now(timezone.utc)
     if not subscription:
@@ -446,15 +453,27 @@ def enforce_eoffice_storage(db: Session, institution_id: UUID, additional_bytes:
 @subscriptions_router.get("/plans")
 def list_plans(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
     plans = db.query(SubscriptionPlan).filter(SubscriptionPlan.is_active.is_(True)).all()
-    return [{
-        "id": p.id, "code": p.code, "name": p.name, "description": p.description,
-        "price_monthly": float(p.price_monthly) if p.price_monthly is not None and float(p.price_monthly) >= 0 else None,
-        "price_monthly_custom": p.code == "ENTERPRISE" and (p.price_monthly is None or float(p.price_monthly) < 0),
-        "currency": "TZS",
-        "features": p.features or {},
-        "limits": p.limits or {},
-        "is_active": p.is_active,
-    } for p in plans]
+    out = []
+    for p in plans:
+        limits = dict(p.limits or {})
+        limits.pop("storage_gb", None)  # superseded by storage_mb (official spec)
+        defaults = DEFAULT_LIMITS.get(p.code, {})
+        for key in ("legal_officers", "clients", "signatures_per_month"):
+            limits.setdefault(key, defaults.get(key))
+        storage_bytes = STORAGE_LIMIT_BYTES.get(p.code)
+        limits["storage_mb"] = (storage_bytes // (1024 * 1024)) if storage_bytes is not None else None
+        custom = p.code == "ENTERPRISE" or p.price_monthly is None or float(p.price_monthly) < 0
+        out.append({
+            "id": p.id, "code": p.code, "name": p.name, "description": p.description,
+            "price_monthly": None if custom else int(float(p.price_monthly)),
+            "price_monthly_custom": custom,
+            "currency": getattr(p, "currency", None) or "TZS",
+            "billing_period": "monthly",
+            "features": p.features or {},
+            "limits": limits,
+            "is_active": p.is_active,
+        })
+    return out
 
 
 @subscriptions_router.post("/plans", status_code=201)
@@ -472,6 +491,7 @@ def create_plan(payload: dict, request: Request, db: Session = Depends(get_db), 
         name=payload.get("name") or code.title(),
         description=payload.get("description"),
         price_monthly=price if price is not None else 0,
+        currency="TZS",
         features=payload.get("features") or {},
         limits=payload.get("limits") or {},
         is_active=bool(payload.get("is_active", True)),
@@ -503,22 +523,270 @@ def update_plan(code: str, payload: dict, request: Request, db: Session = Depend
     return {"id": plan.id, "code": plan.code, "status": "updated"}
 
 
+# --------------------------------------------------------------------------- #
+# Subscription lifecycle: prepaid monthly billing in TZS.
+# Paid plans activate ONLY after payment verification (system-admin manual
+# review, or provider webhook when SUBSCRIPTION_PAYMENT_WEBHOOK_SECRET is
+# configured). The frontend reporting success never activates anything.
+# --------------------------------------------------------------------------- #
+
+GRACE_DAYS = 10
+
+
+def _add_month(dt: datetime) -> datetime:
+    from dateutil.relativedelta import relativedelta
+    return dt + relativedelta(months=1)
+
+
+def _current_subscription(db: Session, institution_id: UUID) -> InstitutionSubscription | None:
+    return db.query(InstitutionSubscription).filter(
+        InstitutionSubscription.institution_id == institution_id,
+        InstitutionSubscription.is_current.is_(True),
+    ).order_by(InstitutionSubscription.created_at.desc()).first()
+
+
+def _latest_subscription(db: Session, institution_id: UUID) -> InstitutionSubscription | None:
+    return db.query(InstitutionSubscription).filter(
+        InstitutionSubscription.institution_id == institution_id
+    ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
+
+
+def _plan_price_tzs(plan: SubscriptionPlan) -> int | None:
+    """Integer TZS amount, or None for custom-priced Enterprise."""
+    if plan.code == "ENTERPRISE" or plan.price_monthly is None or float(plan.price_monthly) < 0:
+        return None
+    return int(float(plan.price_monthly))
+
+
+def _activate_subscription(db: Session, institution_id: UUID, plan: SubscriptionPlan, *, renewal: bool = False, custom_limits: dict | None = None) -> InstitutionSubscription:
+    now = datetime.now(timezone.utc)
+    current = _current_subscription(db, institution_id)
+    start = now
+    if renewal and current and current.current_period_end:
+        current_end = current.current_period_end
+        if current_end.tzinfo is None:
+            current_end = current_end.replace(tzinfo=timezone.utc)
+        if current_end > now:
+            start = current_end  # renewal extends, never truncates paid time
+    if current:
+        current.is_current = False
+        if current.status == "Active":
+            current.status = "Superseded"
+    sub = InstitutionSubscription(
+        institution_id=institution_id, plan_id=plan.id, status="Active", is_current=True,
+        custom_limits=custom_limits,
+        current_period_start=start, current_period_end=_add_month(start),
+    )
+    db.add(sub)
+    db.flush()
+    return sub
+
+
+def _usage(db: Session, institution_id: UUID, plan_code: str, limits: dict) -> dict:
+    legal_used = db.query(Staff).filter(
+        Staff.institution_id == institution_id, Staff.is_active == True,  # noqa: E712
+    ).count()
+    clients_used = db.query(Client).filter(Client.institution_id == institution_id).count()
+    storage_used = int(db.query(func.coalesce(func.sum(Document.size_bytes), 0)).filter(
+        Document.institution_id == institution_id, Document.category.in_(["library", "eoffice", "record"])
+    ).scalar() or 0)
+    storage_limit = STORAGE_LIMIT_BYTES.get(plan_code)
+    return {
+        "legal_officers": {"used": legal_used, "limit": limits.get("legal_officers")},
+        "clients": {"used": clients_used, "limit": limits.get("clients")},
+        "storage": {"used_bytes": storage_used, "limit_bytes": storage_limit},
+    }
+
+
+def _payment_view(p: SubscriptionPayment, plan_code: str | None = None) -> dict:
+    sub = p.subscription
+    return {
+        "id": p.id,
+        "subscription_id": p.subscription_id,
+        "plan": plan_code or (sub.plan.code if sub and sub.plan else None),
+        "institution_id": sub.institution_id if sub else None,
+        "amount": int(float(p.amount)),
+        "currency": getattr(p, "currency", None) or "TZS",
+        "status": p.status,
+        "method": p.method,
+        "transaction_id": p.transaction_id,
+        "created_at": p.created_at,
+    }
+
+
+def _notify_grace(db: Session, institution_id: UUID, state: dict, current: CurrentUser) -> None:
+    """Expiry notifications during grace/read-only, deduped per user per day."""
+    if state["mode"] not in {"grace", "read_only"}:
+        return
+    today = datetime.now(timezone.utc).date()
+    title = "Subscription expiry grace period" if state["mode"] == "grace" else "Subscription expired — read-only mode"
+    body = (
+        f"Your subscription has expired. You have {state.get('grace_days_remaining')} day(s) of grace remaining; "
+        "renew to keep full access. Existing records remain viewable."
+        if state["mode"] == "grace" else
+        "Your subscription grace period has ended and your institution is in read-only mode. "
+        "Renew to restore creating and editing records; existing records remain viewable."
+    )
+    recipients = {current.id}
+    admin_users = db.query(Staff.user_id).join(
+        Role, Role.id == Staff.role_id
+    ).filter(
+        Staff.institution_id == institution_id, Staff.is_active == True,  # noqa: E712
+        Role.code.in_(["INSTITUTION_ADMIN", "MANAGING_PARTNER"]),
+    ).all()
+    for (uid,) in admin_users:
+        recipients.add(uid)
+    for uid in recipients:
+        already = db.query(Notification).filter(
+            Notification.user_id == uid,
+            Notification.institution_id == institution_id,
+            Notification.title == title,
+        ).order_by(Notification.created_at.desc()).first()
+        if already and already.created_at and already.created_at.date() == today:
+            continue
+        db.add(Notification(user_id=uid, institution_id=institution_id, title=title, body=body, type="in_app"))
+
+
 @subscriptions_router.get("/mine")
 def my_subscription(db: Session = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
     if not current.institution_ids:
         raise HTTPException(status_code=403, detail="No institution context")
-    state = get_subscription_state(db, current.institution_ids[0])
+    institution_id = current.institution_ids[0]
+    state = get_subscription_state(db, institution_id)
+    _notify_grace(db, institution_id, state, current)
+    db.commit()
     subscription = state["subscription"]
-    if not subscription:
-        return {"plan": "FREE", "limits": DEFAULT_LIMITS["FREE"], "status": "Active", "mode": "active", "grace_days_remaining": None}
-    return {
-        "plan": subscription.plan.code,
-        "status": subscription.status,
+    plan_code = state["code"]
+    plan = subscription.plan if subscription else db.query(SubscriptionPlan).filter(SubscriptionPlan.code == plan_code).first()
+    limits = (subscription.custom_limits or subscription.plan.limits) if subscription else DEFAULT_LIMITS.get(plan_code, {})
+    payments = (
+        db.query(SubscriptionPayment)
+        .join(InstitutionSubscription, InstitutionSubscription.id == SubscriptionPayment.subscription_id)
+        .filter(InstitutionSubscription.institution_id == institution_id)
+        .order_by(SubscriptionPayment.created_at.desc()).limit(50).all()
+    )
+    pending = next((p for p in payments if p.status == "Pending"), None)
+    now = datetime.now(timezone.utc)
+    result = {
+        "plan": plan_code,
+        "price_monthly": _plan_price_tzs(plan) if plan else (0 if plan_code == "FREE" else None),
+        "price_monthly_custom": plan_code == "ENTERPRISE",
+        "currency": "TZS",
+        "billing_period": "monthly",
+        "status": subscription.status if subscription else "Active",
         "mode": state["mode"],
         "grace_days_remaining": state["grace_days_remaining"],
-        "limits": subscription.custom_limits or subscription.plan.limits,
-        "current_period_end": subscription.current_period_end,
+        "grace_period_days": GRACE_DAYS,
+        "limits": limits,
+        "usage": _usage(db, institution_id, plan_code, limits),
+        "payments": [_payment_view(p) for p in payments],
+        "pending_payment": _payment_view(pending) if pending else None,
     }
+    if subscription:
+        end = subscription.current_period_end
+        if end is not None and end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
+        result["current_period_start"] = subscription.current_period_start
+        result["current_period_end"] = end
+        result["days_remaining"] = int((end - now).total_seconds() // 86400) if end else None
+        result["grace_ends_at"] = (end + timedelta(days=GRACE_DAYS)) if end else None
+    return result
+
+
+def _start_subscription_purchase(
+    db: Session, institution_id: UUID, plan: SubscriptionPlan, current: CurrentUser, request: Request, *, renewal: bool,
+) -> dict:
+    """FREE activates immediately (no payment). Paid plans create a Pending
+    payment; activation happens only in _verify_pending_payment."""
+    if plan.code == "ENTERPRISE":
+        raise HTTPException(status_code=400, detail={
+            "code": "ENTERPRISE_QUOTATION_REQUIRED",
+            "message": "Enterprise uses custom pricing. Request a quotation instead of selecting a fixed price.",
+        })
+    price = _plan_price_tzs(plan)
+    if price is None:
+        raise HTTPException(status_code=400, detail={
+            "code": "ENTERPRISE_QUOTATION_REQUIRED",
+            "message": "Enterprise uses custom pricing. Request a quotation instead of selecting a fixed price.",
+        })
+    if price == 0:
+        sub = _activate_subscription(db, institution_id, plan)
+        write_audit(db, current, "SUBSCRIPTION_CHANGED", request, "institution_subscription", sub.id,
+                    details={"plan": plan.code, "amount_tzs": 0, "currency": "TZS"})
+        db.commit()
+        return {"plan": plan.code, "status": "Active", "payment_required": False, "amount": 0, "currency": "TZS"}
+
+    provider = os.getenv("SUBSCRIPTION_PAYMENT_PROVIDER", "manual").strip().lower() or "manual"
+    now = datetime.now(timezone.utc)
+    pending_sub = InstitutionSubscription(
+        institution_id=institution_id, plan_id=plan.id, status="Pending", is_current=False,
+        current_period_start=now, current_period_end=_add_month(now),
+    )
+    db.add(pending_sub)
+    db.flush()
+    payment = SubscriptionPayment(
+        subscription_id=pending_sub.id, amount=price, currency="TZS", status="Pending",
+        method=provider, transaction_id=f"sub-{uuid4().hex[:20]}",
+    )
+    db.add(payment)
+    db.flush()
+    write_audit(db, current, "SUBSCRIPTION_PAYMENT_INITIATED", request, "subscription_payment", payment.id,
+                details={"plan": plan.code, "amount_tzs": price, "currency": "TZS", "renewal": renewal, "provider": provider})
+    db.commit()
+    return {
+        "plan": plan.code, "status": "Pending", "payment_required": True,
+        "payment_id": payment.id, "amount": price, "currency": "TZS",
+        "billing_period": "monthly", "provider": provider,
+        "message": "Payment initiated. Your subscription activates only after the payment is verified.",
+    }
+
+
+def _verify_pending_payment(db: Session, payment: SubscriptionPayment, current: CurrentUser | None, request: Request | None, *, approve: bool, transaction_id: str | None = None, method: str | None = None) -> dict:
+    if payment.status != "Pending":
+        raise HTTPException(status_code=409, detail=f"Payment is not pending (current status: {payment.status})")
+    pending_sub = payment.subscription
+    if not pending_sub:
+        raise HTTPException(status_code=404, detail="Subscription record not found")
+    plan = pending_sub.plan
+    if not approve:
+        payment.status = "Rejected"
+        if transaction_id:
+            payment.transaction_id = transaction_id
+        pending_sub.status = "Cancelled"
+        write_audit(db, current, "SUBSCRIPTION_PAYMENT_REJECTED", request, "subscription_payment", payment.id,
+                    details={"plan": plan.code if plan else None, "amount_tzs": int(float(payment.amount)), "currency": "TZS"})
+        db.commit()
+        return {"id": payment.id, "status": "Rejected", "plan": plan.code if plan else None}
+    # Verify amount/currency against the authoritative plan price before activating.
+    # Enterprise is custom-priced: the amount was fixed by a system admin when
+    # the manual payment was initiated (after quotation), so it is the expected amount.
+    expected = _plan_price_tzs(plan) if plan else None
+    if expected is None:
+        expected = int(float(payment.amount))
+    if int(float(payment.amount)) != expected or (getattr(payment, "currency", "TZS") or "TZS") != "TZS":
+        raise HTTPException(status_code=422, detail="Payment amount/currency does not match the plan price in TZS")
+    if transaction_id:
+        clash = db.query(SubscriptionPayment).filter(
+            SubscriptionPayment.transaction_id == transaction_id, SubscriptionPayment.id != payment.id,
+        ).first()
+        if clash:
+            raise HTTPException(status_code=409, detail="transaction_id already recorded for another payment")
+        payment.transaction_id = transaction_id
+    if method:
+        payment.method = method
+    payment.status = "Paid"
+    renewal = False
+    current_sub = _current_subscription(db, pending_sub.institution_id)
+    if current_sub and plan and current_sub.plan_id == plan.id:
+        renewal = True
+    pending_sub.status = "Cancelled"  # superseded by the activated row below
+    activated = _activate_subscription(db, pending_sub.institution_id, plan, renewal=renewal, custom_limits=pending_sub.custom_limits)
+    write_audit(db, current, "SUBSCRIPTION_PAYMENT_VERIFIED", request, "subscription_payment", payment.id,
+                details={"plan": plan.code, "amount_tzs": expected, "currency": "TZS", "renewal": renewal,
+                         "subscription_id": str(activated.id)})
+    db.commit()
+    return {"id": payment.id, "status": "Paid", "plan": plan.code, "amount": expected, "currency": "TZS",
+            "current_period_start": activated.current_period_start, "current_period_end": activated.current_period_end}
 
 
 @subscriptions_router.post("/mine/upgrade")
@@ -528,32 +796,218 @@ def change_plan(
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("subscriptions.manage")),
 ):
+    plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == plan_code.upper()).first()
+    if not plan or not plan.is_active:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    institution_id = current.institution_ids[0] if current.institution_ids else None
+    if not institution_id:
+        raise HTTPException(status_code=400, detail="No institution context")
+    current_sub = _current_subscription(db, institution_id)
+    renewal = bool(current_sub and current_sub.plan_id == plan.id)
+    return _start_subscription_purchase(db, institution_id, plan, current, request, renewal=renewal)
+
+
+@subscriptions_router.post("/mine/renew")
+def renew_subscription(
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("subscriptions.manage")),
+):
+    if not current.institution_ids:
+        raise HTTPException(status_code=400, detail="No institution context")
+    institution_id = current.institution_ids[0]
+    current_sub = _current_subscription(db, institution_id)
+    if not current_sub or not current_sub.plan or _plan_price_tzs(current_sub.plan) in (None, 0):
+        raise HTTPException(status_code=400, detail="The FREE plan does not require renewal; select a paid plan to upgrade.")
+    return _start_subscription_purchase(db, institution_id, current_sub.plan, current, request, renewal=True)
+
+
+@subscriptions_router.post("/mine/enterprise-quote", status_code=201)
+def request_enterprise_quote(
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+):
+    if not current.institution_ids and not current.is_superadmin:
+        raise HTTPException(status_code=403, detail="No institution context")
+    institution_id = current.institution_ids[0] if current.institution_ids else None
+    institution = db.query(Institution).filter(Institution.id == institution_id).first() if institution_id else None
+    message = (payload.get("message") or "").strip()
+    contact = (payload.get("contact_email") or current.email or "").strip()
+    contact_name = (payload.get("contact_name") or current.full_name or "").strip()
+    expected_officials = payload.get("expected_legal_officials")
+    expected_clients = payload.get("expected_clients")
+    body_lines = [
+        "Enterprise quotation request (custom pricing — no fixed price applies).",
+        f"Institution: {institution.name if institution else '—'}",
+        f"Contact: {contact_name} <{contact}>",
+    ]
+    if expected_officials not in (None, ""):
+        body_lines.append(f"Expected legal officials: {expected_officials}")
+    if expected_clients not in (None, ""):
+        body_lines.append(f"Expected clients: {expected_clients}")
+    if message:
+        body_lines.append(f"Requirements: {message[:2000]}")
+    ticket = SupportTicket(
+        institution_id=institution_id, requester_id=current.id,
+        subject="Enterprise quotation request", category="subscription", priority="Medium",
+    )
+    db.add(ticket)
+    db.flush()
+    db.add(SupportMessage(ticket_id=ticket.id, sender_id=current.id, content="\n".join(body_lines)))
+    write_audit(db, current, "ENTERPRISE_QUOTE_REQUESTED", request, "support_ticket", ticket.id,
+                details={"institution_id": str(institution_id) if institution_id else None})
+    db.commit()
+    db.refresh(ticket)
+    return {"id": ticket.id, "status": ticket.status, "message": "Quotation request submitted. Our team will prepare custom Enterprise pricing."}
+
+
+@subscriptions_router.get("", response_model=list)
+def list_institution_subscriptions(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_system_permission("subscriptions.view")),
+):
+    """System-admin overview: every institution's current plan, status and usage."""
+    rows = []
+    for inst in db.query(Institution).all():
+        state = get_subscription_state(db, inst.id)
+        sub = state["subscription"]
+        limits = (sub.custom_limits or sub.plan.limits) if sub else DEFAULT_LIMITS.get(state["code"], {})
+        rows.append({
+            "institution_id": inst.id, "institution_name": inst.name, "institution_status": inst.status,
+            "plan": state["code"], "status": sub.status if sub else "Active", "mode": state["mode"],
+            "current_period_start": sub.current_period_start if sub else None,
+            "current_period_end": sub.current_period_end if sub else None,
+            "grace_days_remaining": state["grace_days_remaining"],
+            "usage": _usage(db, inst.id, state["code"], limits),
+        })
+    return rows
+
+
+@subscriptions_router.get("/payments")
+def list_subscription_payments(
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_system_permission("subscriptions.view")),
+):
+    payments = (
+        db.query(SubscriptionPayment)
+        .order_by(SubscriptionPayment.created_at.desc()).limit(200).all()
+    )
+    return [_payment_view(p) for p in payments]
+
+
+@subscriptions_router.post("/payments/manual", status_code=201)
+def initiate_manual_subscription_payment(
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_system_permission("subscriptions.manage")),
+):
+    """System admin initiates a subscription payment after manual review —
+    primarily for Enterprise quotations (custom TZS amount and limits).
+    Activation still occurs only via the verify endpoint."""
+    try:
+        institution_id = UUID(str(payload.get("institution_id")))
+        amount = int(float(payload.get("amount_tzs")))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="institution_id and amount_tzs (integer TZS) are required")
+    if amount <= 0:
+        raise HTTPException(status_code=422, detail="amount_tzs must be positive")
+    plan_code = str(payload.get("plan_code") or "ENTERPRISE").upper()
     plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == plan_code).first()
     if not plan or not plan.is_active:
         raise HTTPException(status_code=404, detail="Plan not found")
-    institution_id = current.institution_ids[0] if not current.is_superadmin else None
-    if not institution_id:
-        raise HTTPException(status_code=400, detail="No institution context")
-    subscription = db.query(InstitutionSubscription).filter(
-        InstitutionSubscription.institution_id == institution_id
-    ).order_by(InstitutionSubscription.is_current.desc(), InstitutionSubscription.created_at.desc()).first()
+    price = _plan_price_tzs(plan)
+    if price is not None and price != amount:
+        raise HTTPException(status_code=422, detail=f"Amount must match the {plan_code} price of TZS {price}")
+    institution = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not institution:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    custom_limits = {}
+    for key in ("legal_officers", "clients", "storage_mb"):
+        if payload.get(key) is not None:
+            custom_limits[key] = payload.get(key)
     now = datetime.now(timezone.utc)
-    if subscription:
-        # Preserve historical subscription record (SRS 10.1). Mark old as not current.
-        subscription.is_current = False
-        subscription.status = "Superseded" if subscription.status == "Active" else subscription.status
-    db.add(InstitutionSubscription(
-        institution_id=institution_id,
-        plan_id=plan.id,
-        status="Active",
-        is_current=True,
-        current_period_start=now,
-        current_period_end=now.replace(year=now.year + 1) if now.month != 2 or now.day != 29 else now.replace(year=now.year + 1, day=28),
-    ))
-    write_audit(db, current, "SUBSCRIPTION_CHANGED", request, "institution_subscription",
-                details={"plan": plan_code})
+    pending_sub = InstitutionSubscription(
+        institution_id=institution_id, plan_id=plan.id, status="Pending", is_current=False,
+        custom_limits=custom_limits or None,
+        current_period_start=now, current_period_end=_add_month(now),
+    )
+    db.add(pending_sub)
+    db.flush()
+    payment = SubscriptionPayment(
+        subscription_id=pending_sub.id, amount=amount, currency="TZS", status="Pending",
+        method="manual", transaction_id=f"sub-{uuid4().hex[:20]}",
+    )
+    db.add(payment)
+    db.flush()
+    write_audit(db, current, "SUBSCRIPTION_PAYMENT_INITIATED", request, "subscription_payment", payment.id,
+                details={"plan": plan_code, "amount_tzs": amount, "currency": "TZS", "manual": True, "institution_id": str(institution_id)})
     db.commit()
-    return {"plan": plan_code, "status": "Active"}
+    return {"id": payment.id, "payment_id": payment.id, "status": "Pending", "plan": plan_code,
+            "amount": amount, "currency": "TZS", "institution_id": str(institution_id)}
+
+
+@subscriptions_router.post("/payments/{payment_id}/verify")
+def verify_subscription_payment_manual(
+    payment_id: UUID,
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_system_permission("subscriptions.manage")),
+):
+    """Manual verification after reviewing a real bank/gateway payment."""
+    payment = db.query(SubscriptionPayment).filter(SubscriptionPayment.id == payment_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    decision = (payload.get("decision") or "").strip().lower()
+    if decision not in {"approve", "reject"}:
+        raise HTTPException(status_code=422, detail="decision must be approve or reject")
+    return _verify_pending_payment(
+        db, payment, current, request, approve=(decision == "approve"),
+        transaction_id=(payload.get("transaction_id") or None),
+        method=(payload.get("method") or None),
+    )
+
+
+@subscriptions_router.post("/payments/webhook/{payment_id}")
+def verify_subscription_payment_webhook(
+    payment_id: UUID,
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Provider callback. Requires SUBSCRIPTION_PAYMENT_WEBHOOK_SECRET and a
+    matching X-Subscription-Payment-Secret header; amount/currency must match
+    the plan price in TZS. No gateway is bundled — configure when selected."""
+    secret = os.getenv("SUBSCRIPTION_PAYMENT_WEBHOOK_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Payment provider webhook is not configured on this server.")
+    if request.headers.get("X-Subscription-Payment-Secret", "") != secret:
+        raise HTTPException(status_code=403, detail="Invalid payment webhook credentials")
+    payment = db.query(SubscriptionPayment).filter(SubscriptionPayment.id == payment_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    provider_status = str(payload.get("status") or "").strip().lower()
+    if provider_status in {"failed", "failed_payment", "cancelled", "canceled"}:
+        return _verify_pending_payment(db, payment, None, request, approve=False,
+                                       transaction_id=(payload.get("transaction_id") or None))
+    if provider_status not in {"success", "paid", "completed", "confirmed"}:
+        raise HTTPException(status_code=422, detail="Unsupported payment status in webhook payload")
+    if payload.get("currency") not in (None, "TZS"):
+        raise HTTPException(status_code=422, detail="Payment currency must be TZS")
+    amount = payload.get("amount")
+    if amount is not None and int(float(amount)) != int(float(payment.amount)):
+        raise HTTPException(status_code=422, detail="Payment amount does not match the subscription amount")
+    return _verify_pending_payment(
+        db, payment, None, request, approve=True,
+        transaction_id=(payload.get("transaction_id") or None),
+        method=(payload.get("method") or "webhook"),
+    )
+
+
+
 
 # --------------------------------------------------------------------------- #
 # Refunds / reversals (SRS 8.2/8.4) - workflow only, no fake gateway execution

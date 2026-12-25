@@ -15,8 +15,8 @@ export default function Subscriptions() {
   const upgrade = async (code: string) => {
     setBusy(code); setMessage('')
     try {
-      await api(`/subscriptions/mine/upgrade?plan_code=${encodeURIComponent(code)}`, { method: 'POST' })
-      setMessage(`Plan changed to ${code}.`)
+      const res: any = await api(`/subscriptions/mine/upgrade?plan_code=${encodeURIComponent(code)}`, { method: 'POST' })
+      setMessage(res?.payment_required ? `Payment of TZS ${Number(res.amount).toLocaleString('en-US')} initiated for ${code}. It activates only after payment verification.` : `Plan changed to ${code}.`)
       await mine.reload()
     } catch (e: any) {
       setMessage(e?.message || 'Upgrade failed')
@@ -72,7 +72,7 @@ export default function Subscriptions() {
                   </div>
                   {current && <CheckCircle2 className="h-5 w-5 text-primary" />}
                 </div>
-                <p className="mt-3 text-2xl font-bold">{Number(plan.price_monthly) < 0 ? 'Custom' : `$${Number(plan.price_monthly)}`}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+                <p className="mt-3 text-2xl font-bold">{plan.price_monthly_custom || plan.price_monthly === null || Number(plan.price_monthly) < 0 ? 'Custom Pricing' : `TZS ${Number(plan.price_monthly).toLocaleString('en-US')}`}<span className="text-sm font-normal text-muted-foreground">/month</span></p>
                 <div className="mt-4 flex-1 space-y-2">
                   {Object.entries(plan.limits || {}).map(([k, v]) => (
                     <p key={k} className="text-sm text-muted-foreground">{k.replace(/_/g, ' ')}: <span className="font-medium text-foreground">{v === -1 ? 'unlimited' : v}</span></p>

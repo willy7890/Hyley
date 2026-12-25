@@ -9,7 +9,7 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true)
   const [show, setShow] = useState(false)
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ amount: '', currency: 'USD', description: '', case_id: '', client_id: '' })
+  const [form, setForm] = useState({ amount: '', currency: 'TZS', description: '', case_id: '', client_id: '' })
   const load = () => { setLoading(true); api.get<any>('/finance/invoices').then(r => setItems(r.items || [])).catch(e => setError(e.message)).finally(() => setLoading(false)) }
   useEffect(() => { void load() }, [])
 
@@ -20,7 +20,7 @@ export default function InvoicesPage() {
       if (form.case_id) payload.case_id = form.case_id
       if (form.client_id) payload.client_id = form.client_id
       await api.post('/finance/invoices', payload)
-      setShow(false); setForm({ amount: '', currency: 'USD', description: '', case_id: '', client_id: '' }); load()
+      setShow(false); setForm({ amount: '', currency: 'TZS', description: '', case_id: '', client_id: '' }); load()
     } catch (err: any) { setError(err.message) }
   }
 
