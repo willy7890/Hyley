@@ -287,6 +287,7 @@ def create_meeting(
     ).first()
     if conflict:
         raise HTTPException(status_code=409, detail=f"Meeting conflicts with existing meeting: {conflict.title}")
+    from app.services.livekit import generate_room_name
     meeting = Meeting(
         institution_id=current.institution_ids[0],
         case_id=payload.case_id,
@@ -296,6 +297,9 @@ def create_meeting(
         ends_at=payload.ends_at,
         location=payload.location,
         meeting_url=payload.meeting_url,
+        room_name=generate_room_name(),
+        status="scheduled",
+        host_id=current.id,
         created_by=current.id,
     )
     db.add(meeting)
@@ -364,6 +368,8 @@ def start_meeting(
                 "public_participation_enabled": True,
             },
         )
+    if (meeting.status or "scheduled") == "scheduled":
+        meeting.status = "live"
     write_audit(db, current, "MEETING_STARTED", request, "meeting", meeting.id,
                 details={"public_participation_enabled": public_enabled, "ack_public_warning": ack})
     db.commit()

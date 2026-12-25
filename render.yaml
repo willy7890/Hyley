@@ -23,3 +23,11 @@ services:
       SMTP_HOST: smtp.example.com
       SMTP_PORT: "587"
       EMAIL_FROM: no-reply@courtplatform.com
+      # LiveKit video meetings: set real values in the Render dashboard (sync: false = secret).
+      # LIVEKIT_API_SECRET is backend-only and must never be exposed to the frontend.
+      LIVEKIT_URL:
+        sync: false
+      LIVEKIT_API_KEY:
+        sync: false
+      LIVEKIT_API_SECRET:
+        sync: false

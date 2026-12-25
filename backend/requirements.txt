@@ -20,6 +20,9 @@ pydantic==2.7.4
 pydantic-settings==2.2.1
 pydantic[dotenv]==2.7.4
 
+# LiveKit (server SDK: room-scoped access-token generation only)
+livekit-api==2.1.0
+
 # Utilities
 python-dateutil==2.8.2
 aiofiles==23.2.1

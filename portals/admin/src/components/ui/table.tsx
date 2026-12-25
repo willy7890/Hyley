@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Inbox } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface TableColumn<TData> {
@@ -37,9 +38,9 @@ export function Table<TData extends { id?: string }>({
 
   if (data.length === 0) {
     return (
-      <div className="flex h-32 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground"
-        style={{ borderColor: "var(--border)" }}>
-        No records found.
+      <div className="empty-state rounded-xl border border-dashed" style={{ borderColor: "var(--border)" }}>
+        <span className="empty-state-icon" aria-hidden="true"><Inbox className="h-4 w-4" /></span>
+        <p className="empty-state-desc">No records found.</p>
       </div>
     )
   }

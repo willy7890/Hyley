@@ -20,10 +20,10 @@ const ICONS = {
 } as const
 
 const styles: Record<NoticeType, { wrap: string; icon: string; title: string }> = {
-  success: { wrap: 'border-emerald-200 bg-emerald-50 text-emerald-800', icon: 'text-emerald-600', title: 'text-emerald-900' },
-  error: { wrap: 'border-red-200 bg-red-50 text-red-800', icon: 'text-red-600', title: 'text-red-900' },
-  warning: { wrap: 'border-amber-200 bg-amber-50 text-amber-800', icon: 'text-amber-600', title: 'text-amber-900' },
-  info: { wrap: 'border-sky-200 bg-sky-50 text-sky-800', icon: 'text-sky-600', title: 'text-sky-900' },
+  success: { wrap: 'notice notice--success', icon: 'notice-icon--success', title: 'text-[var(--text-main)]' },
+  error: { wrap: 'notice notice--error', icon: 'notice-icon--error', title: 'text-[var(--text-main)]' },
+  warning: { wrap: 'notice notice--warning', icon: 'notice-icon--warning', title: 'text-[var(--text-main)]' },
+  info: { wrap: 'notice notice--info', icon: 'notice-icon--info', title: 'text-[var(--text-main)]' },
 }
 
 export function Notice({
@@ -44,7 +44,7 @@ export function Notice({
   const s = styles[type]
   return (
     <div role={type === 'error' ? 'alert' : 'status'} aria-live={type === 'error' ? 'assertive' : 'polite'}
-      className={`rounded-xl border px-4 py-3 flex items-start gap-3 ${s.wrap} transition-all duration-200`}>
+      className={`${s.wrap} transition-all duration-200`}>
       <Icon path={ICONS[type]} className={s.icon} />
       <div className="min-w-0 flex-1">
         {title && <div className={`text-sm font-semibold ${s.title}`}>{title}</div>}
@@ -91,8 +91,8 @@ export function useFeedback(initialMessage = 'Working...') {
 
   const NoticeBox: ReactNode = state.kind === 'idle' ? null : state.kind === 'loading' ? (
     <Notice type="info" title={state.message} dismissible={false}>
-      <div className="mt-2 h-1 w-full bg-sky-100 rounded-full overflow-hidden" role="progressbar" aria-label={state.message}>
-        <div className="h-full w-1/3 bg-sky-500 rounded-full animate-pulse" />
+      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--muted)]" role="progressbar" aria-label={state.message}>
+        <div className="h-full w-1/3 animate-pulse rounded-full bg-[var(--info)]" />
       </div>
     </Notice>
   ) : state.kind === 'success' ? (

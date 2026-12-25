@@ -347,6 +347,77 @@ class MeetingCreate(BaseModel):
     participant_ids: list[UUID] = []
 
 
+# --------------------------------------------------------------------------- #
+# LiveKit meetings (/api/v1/meetings) — room_name is always generated on the
+# server; any client-supplied room/meeting_url value is ignored.
+# --------------------------------------------------------------------------- #
+
+class MeetingCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    case_id: UUID | None = None
+    institution_id: UUID | None = None
+    # Primary names (task contract) …
+    scheduled_start: datetime | None = None
+    scheduled_end: datetime | None = None
+    # … legacy aliases accepted from the existing calendar UI.
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    location: str | None = Field(default=None, max_length=255)
+    participant_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    instant: bool = False  # "Meet now": schedule starts at server now (<=60 min duration)
+
+    def resolved_start(self) -> datetime | None:
+        return self.scheduled_start or self.starts_at
+
+    def resolved_end(self) -> datetime | None:
+        return self.scheduled_end or self.ends_at
+
+
+class MeetingParticipantOut(BaseModel):
+    user_id: UUID
+    status: str
+    full_name: str | None = None
+    email: str | None = None
+
+
+class MeetingOut(ORMModel):
+    id: UUID
+    institution_id: UUID
+    case_id: UUID | None = None
+    title: str
+    description: str | None = None
+    room_name: str | None = None
+    host_id: UUID | None = None
+    created_by: UUID | None = None
+    scheduled_start: datetime
+    scheduled_end: datetime
+    starts_at: datetime
+    ends_at: datetime
+    location: str | None = None
+    status: str = "scheduled"
+    is_host: bool = False
+    participants: list[MeetingParticipantOut] = []
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class MeetingJoinRequest(BaseModel):
+    """Empty today; accepted so clients can send {} explicitly. Room names,
+    identities and grants are never taken from the client."""
+
+
+class MeetingJoinResponse(BaseModel):
+    token: str
+    url: str
+    room_name: str
+    meeting_id: UUID
+    participant_identity: str
+    participant_name: str
+    is_host: bool
+    expires_at: datetime
+
+
 class SupportTicketCreate(BaseModel):
     subject: str = Field(min_length=2, max_length=255)
     category: str = "general"

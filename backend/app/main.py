@@ -135,7 +135,9 @@ async def generic_exception_handler(request: Request, exc: Exception):
             "error": {
                 "code": "ERR_0007",
                 "message": "Internal server error",
-                "details": {"exception": str(exc)} if DEBUG else {},
+                # Never leak exception details to clients (even with DEBUG on);
+                # the full traceback is logged server-side above.
+                "details": {},
                 "timestamp": datetime.utcnow().isoformat(),
                 "path": request.url.path,
             }

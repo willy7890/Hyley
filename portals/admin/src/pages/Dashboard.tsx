@@ -55,7 +55,7 @@ function MetricCard({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
-          <p className="mt-2 truncate text-3xl font-semibold tracking-tight text-foreground">
+          <p className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
             {typeof value === 'number' ? value.toLocaleString() : value}
           </p>
           <p className="mt-2 text-sm text-muted-foreground">{detail}</p>

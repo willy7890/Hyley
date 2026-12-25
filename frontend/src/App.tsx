@@ -18,12 +18,22 @@ import { adminPortalUrl } from './public/auth'
 
 function AdminRedirect() {
   const url = adminPortalUrl()
-  useEffect(() => { window.location.assign(url) }, [url])
+  // In production the admin portal is served from /admin by the deployment
+  // rewrites, so this component only runs during local development (or when
+  // VITE_ADMIN_URL points elsewhere). Never redirect to ourselves in a loop.
+  const isSelf = url.startsWith('/') && typeof window !== 'undefined' && window.location.pathname === url.replace(/\/$/, '')
+  useEffect(() => { if (!isSelf) window.location.assign(url) }, [url, isSelf])
   return (
     <div className="hy-gate">
       <div className="hy-gate-card">
-        <h1 style={{ fontFamily: 'var(--hy-serif)', fontSize: 34, color: 'var(--hy-forest)', marginBottom: 12, fontWeight: 400 }}>Redirecting to System Administration</h1>
-        <p style={{ fontSize: 15, lineHeight: 1.8, color: 'var(--hy-muted)' }}>Taking you to the authorized administration portal.</p>
+        <h1 style={{ fontFamily: 'var(--hy-serif)', fontSize: 34, color: 'var(--hy-forest)', marginBottom: 12, fontWeight: 400 }}>System Administration</h1>
+        {isSelf ? (
+          <p style={{ fontSize: 15, lineHeight: 1.8, color: 'var(--hy-muted)' }}>
+            The administration portal is not available at this address. Open <a href={url}>{url}</a> from the deployment that serves the admin application.
+          </p>
+        ) : (
+          <p style={{ fontSize: 15, lineHeight: 1.8, color: 'var(--hy-muted)' }}>Taking you to the authorized administration portal.</p>
+        )}
       </div>
     </div>
   )

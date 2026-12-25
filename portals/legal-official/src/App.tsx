@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom'
-import { useEffect, useState, createContext, useContext, type ReactNode } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation, useParams } from 'react-router-dom'
+const MeetingRoomPage = lazy(() => import('@shared/meetings/MeetingRoom'))
+import { useEffect, useState, createContext, useContext, lazy, Suspense, type ReactNode } from 'react'
 import {
   LayoutDashboard, Users, Briefcase, Receipt, CalendarDays,
   MessageSquare, Bell, FolderOpen, Search, MapPin, CreditCard,
@@ -75,6 +76,16 @@ const nav = [
   { to: '/settings', icon: Settings, label: 'Settings' },
 ]
 
+function MeetingJoinRoute() {
+  const { meetingId } = useParams()
+  const base = useBase()
+  return (
+    <Suspense fallback={<div className="py-10 text-[var(--text-secondary)]">Loading meeting room…</div>}>
+      <MeetingRoomPage meetingId={meetingId || ''} backTo={`${base}/calendar`} />
+    </Suspense>
+  )
+}
+
 function signOut(clear: () => void) {
   clear()
   window.location.assign('/login')
@@ -85,10 +96,12 @@ function Shell() {
   const { theme, toggle } = useTheme()
   const [open, setOpen] = useState(false)
   const base = useBase()
+  const { pathname } = useLocation()
   const homePath = base || '/'
   const itemPath = (to: string) => (to ? `${base}${to}` : homePath)
+  const activeItem = nav.find(item => (item.to === '/' ? pathname === homePath : pathname.startsWith(`${base}${item.to}`)))
   const isSystemAdmin = Boolean(me?.is_superadmin) || (me?.roles || []).includes('SUPER_ADMIN')
-  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010' : '/admin')
+  const adminUrl = (import.meta as any).env?.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:3010/admin/' : '/admin')
   return (
     <div className="min-h-screen app-bg text-[var(--foreground)] flex">
       <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 w-72 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
@@ -130,18 +143,18 @@ function Shell() {
       </aside>
       {open && <button aria-label="Close navigation" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-30 lg:hidden" onClick={() => setOpen(false)} />}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="app-topbar">
+        <header className="app-topbar flex">
           <button className="app-icon-btn lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={20} /></button>
           <div className="flex min-w-0 items-center gap-2 text-sm text-[var(--text-secondary)]">
-            <span className="hidden sm:inline font-medium text-[var(--text-main)]">Legal workspace</span>
-            <ChevronRight size={14} className="hidden sm:inline opacity-60" />
-            <span className="truncate">Legal operations, clearly organized.</span>
+            <span className="hidden sm:inline font-medium">Legal workspace</span>
+            <ChevronRight size={14} className="hidden shrink-0 sm:inline opacity-60" />
+            <span className="truncate font-semibold text-[var(--text-main)]">{activeItem?.label || 'Overview'}</span>
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <button onClick={toggle} className="app-icon-btn" aria-label="Toggle theme" title="Toggle theme">
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <button onClick={() => signOut(logout)} className="inline-flex items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--muted)] hover:text-[var(--text-main)]">
+            <button onClick={() => signOut(logout)} className="app-signout">
               <LogOut size={16} /> <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
@@ -155,6 +168,7 @@ function Shell() {
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/invoices" element={<InvoicesPage />} />
             <Route path="/calendar" element={<MeetingsPage />} />
+            <Route path="/calendar/:meetingId/join" element={<MeetingJoinRoute />} />
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="/law-search" element={<LawSearchPage />} />

@@ -55,7 +55,7 @@ function Unauthorized({ onLogout }: { onLogout: () => void }) {
           <button onClick={onLogout} className="inline-flex items-center rounded-lg px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>
             Sign out
           </button>
-          <a href="/login" className="inline-flex items-center rounded-lg border px-4 py-2.5 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--text-main)' }}>
+          <a href="/admin/login" className="inline-flex items-center rounded-lg border px-4 py-2.5 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--text-main)' }}>
             Go to admin sign in
           </a>
         </div>
@@ -147,32 +147,37 @@ export default function App() {
     <Router>
       <ThemeProvider>
         <Routes>
-          {/* Admin-only entry */}
-          <Route path="/" element={admin ? <Navigate to="/admin/dashboard" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/login" element={admin ? <Navigate to="/admin/dashboard" replace /> : <LoginPage onDone={loadMe} />} />
-          <Route path="/unauthorized" element={me && !admin ? <Unauthorized onLogout={logout} /> : <Navigate to={admin ? '/admin/dashboard' : '/login'} replace />} />
+          {/* Entry points: the portal lives under /admin on the main domain. */}
+          <Route path="/" element={<Navigate to={admin ? '/admin/dashboard' : '/admin/login'} replace />} />
+          <Route path="/admin" element={<Navigate to={admin ? '/admin/dashboard' : '/admin/login'} replace />} />
+
+          {/* Administrator sign-in (public) */}
+          <Route path="/admin/login" element={admin ? <Navigate to="/admin/dashboard" replace /> : <LoginPage onDone={loadMe} />} />
+          <Route path="/admin/unauthorized" element={me && !admin ? <Unauthorized onLogout={logout} /> : <Navigate to={admin ? '/admin/dashboard' : '/admin/login'} replace />} />
 
           {/* Protected admin workspace */}
-          <Route path="/admin/*" element={admin && me ? <AdminShell me={me} onLogout={logout} /> : me ? <Navigate to="/unauthorized" replace /> : <Navigate to="/login" replace />} />
+          <Route path="/admin/*" element={admin && me ? <AdminShell me={me} onLogout={logout} /> : me ? <Navigate to="/admin/unauthorized" replace /> : <Navigate to="/admin/login" replace />} />
 
-          {/* Legacy paths -> matching /admin/* only for authorized admins */}
-          <Route path="/dashboard" element={admin ? <Navigate to="/admin/dashboard" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/institutions" element={admin ? <Navigate to="/admin/institutions" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/verification" element={admin ? <Navigate to="/admin/verification" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/users" element={admin ? <Navigate to="/admin/users" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/finance" element={admin ? <Navigate to="/admin/payments" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/payments" element={admin ? <Navigate to="/admin/payments" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/subscriptions" element={admin ? <Navigate to="/admin/subscriptions" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/refunds" element={admin ? <Navigate to="/admin/refunds" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/audit" element={admin ? <Navigate to="/admin/audit" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/settings" element={admin ? <Navigate to="/admin/settings" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/support" element={admin ? <Navigate to="/admin/support" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/notifications" element={admin ? <Navigate to="/admin/notifications" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/system" element={admin ? <Navigate to="/admin/system" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/reports" element={admin ? <Navigate to="/admin/reports" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/roles" element={admin ? <Navigate to="/admin/roles" replace /> : <Navigate to="/login" replace />} />
+          {/* Legacy aliases keep old bookmarks working */}
+          <Route path="/login" element={<Navigate to="/admin/login" replace />} />
+          <Route path="/unauthorized" element={<Navigate to="/admin/unauthorized" replace />} />
+          <Route path="/dashboard" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="/institutions" element={<Navigate to="/admin/institutions" replace />} />
+          <Route path="/verification" element={<Navigate to="/admin/verification" replace />} />
+          <Route path="/users" element={<Navigate to="/admin/users" replace />} />
+          <Route path="/finance" element={<Navigate to="/admin/payments" replace />} />
+          <Route path="/payments" element={<Navigate to="/admin/payments" replace />} />
+          <Route path="/subscriptions" element={<Navigate to="/admin/subscriptions" replace />} />
+          <Route path="/refunds" element={<Navigate to="/admin/refunds" replace />} />
+          <Route path="/audit" element={<Navigate to="/admin/audit" replace />} />
+          <Route path="/settings" element={<Navigate to="/admin/settings" replace />} />
+          <Route path="/support" element={<Navigate to="/admin/support" replace />} />
+          <Route path="/notifications" element={<Navigate to="/admin/notifications" replace />} />
+          <Route path="/system" element={<Navigate to="/admin/system" replace />} />
+          <Route path="/reports" element={<Navigate to="/admin/reports" replace />} />
+          <Route path="/roles" element={<Navigate to="/admin/roles" replace />} />
 
-          <Route path="*" element={<Navigate to={admin ? '/admin/dashboard' : '/login'} replace />} />
+          <Route path="*" element={<Navigate to={admin ? '/admin/dashboard' : '/admin/login'} replace />} />
         </Routes>
       </ThemeProvider>
     </Router>

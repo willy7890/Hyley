@@ -1,67 +1,74 @@
 # Vercel Deployment Guide
 
-## Project A: Main App (Client + Legal Official + User Platform)
-Create **one** Vercel project.
+## Project: Hyley Web (main app + System Administrator portal)
+
+Create **one** Vercel project pointing at this repository.
 
 - **Repository:** this repo
-- **Root Directory:** `frontend`
+- **Root Directory:** repository root (required — the admin portal lives in
+  `portals/admin` and is assembled into the main build)
 - **Framework Preset:** Vite
 - **Install Command:** `npm install`
-- **Build Command:** `npm run build`
-- **Output Directory:** `dist`
-- **Node.js:** use a version compatible with Vite/React deps (18+ recommended; 20+ preferred)
+- **Build Command:** `npm run build:web`
+- **Output Directory:** `frontend/dist`
+- **Node.js:** 20+ (Vite 8 / React 19)
 
-### Environment variables (Main App)
+These settings are also declared in the root `vercel.json`.
+
+### Environment variables
+
 | Variable | Required | Description |
 |---|---|---|
-| `VITE_API_BASE_URL` | Yes (non-local) | Backend API base URL, e.g. `https://api.example.com/api/v1` |
+| `VITE_API_BASE_URL` | Yes (non-local) | Backend API base URL, e.g. `https://hyley.onrender.com/api/v1` |
+| `VITE_ADMIN_URL` | No | Only for an external admin deployment. Leave unset so `/admin` is used. |
 
 No secret keys should be placed in frontend env vars.
 
-### SPA rewrite
-`frontend/vercel.json` includes:
-```json
-{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
-```
-This ensures direct navigation/refresh works for `/client/*`, `/legal-official/*`, `/user-platform/*`.
+### Routing
 
-## Project B: Admin App (System Administrator)
-Create a **separate** Vercel project.
+The root `vercel.json` rewrites:
 
-- **Repository:** this repo
-- **Root Directory:** `frontend`
-- **Framework Preset:** Vite
-- **Install Command:** `npm install`
-- **Build Command:** `npm run build`
-- **Output Directory:** `dist`
+- `/admin` and `/admin/*` → `/admin/index.html`
+- everything else → `/index.html`
 
-### Environment variables (Admin App)
-| Variable | Required | Description |
-|---|---|---|
-| `VITE_API_BASE_URL` | Yes (non-local) | Backend API base URL, e.g. `https://api.example.com/api/v1` |
-| `VITE_ENV` | Optional | Environment label (e.g. `production`) |
-
-No secret keys should be placed in frontend env vars.
+This makes `/admin`, `/admin/login`, `/admin/dashboard` and every admin
+subroute refresh-safe, and keeps `/client/*`, `/legal-official/*` and the rest
+of the main application working.
 
 ## Local verification
-Main app:
+
+Full production build:
+
 ```bash
-cd frontend
 npm install
-npm run build
-npm run preview
+npm run build:web
 ```
 
-Admin app:
+Development servers:
+
 ```bash
-cd frontend
-npm install
-npm run build
-npm run preview
+npm run dev        # main app  -> http://localhost:3000
+npm run dev:admin  # admin app -> http://localhost:3010/admin/
 ```
+
+## Optional standalone admin project
+
+The admin portal can still be deployed separately:
+
+- **Root Directory:** `portals/admin`
+- **Install Command:** `npm install`
+- **Build Command:** `ADMIN_BASE_PATH=/ npm run build`
+- **Output Directory:** `dist`
+
+Use `portals/admin/vercel.json` for its SPA rewrites. This is optional; the
+main deployment serves the admin portal at `/admin`.
 
 ## Manual Vercel steps (remaining)
-1. Create Vercel Project A with root `frontend`; set `VITE_API_BASE_URL`; assign `app.example.com`.
-2. Create Vercel Project B with root `frontend`; set `VITE_API_BASE_URL` (+ optional `VITE_ENV`); assign `admin.example.com`.
-3. Confirm backend CORS allows both frontend domains.
-4. Verify deep links and auth flows on deployed domains.
+
+1. Set the project Root Directory to the repository root (not `frontend`).
+2. Set `VITE_API_BASE_URL` for the production backend.
+3. Confirm the backend `CORS_ORIGINS` includes `https://hyley.vercel.app`.
+4. Redeploy and verify `/admin`, `/admin/login`, `/admin/dashboard` (refresh on
+   each) plus `/`, `/login`, `/client`, `/legal-official`.
+5. Ensure `BOOTSTRAP_ADMIN_EMAIL` / `SYSTEM_ADMIN_EMAIL` on the backend identify
+   the authorized administrator account (credentials stay backend-only).
