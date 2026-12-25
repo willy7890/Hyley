@@ -88,6 +88,25 @@ def test_invalid_auth_is_401_not_403(client, db):
     assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer garbage"}).status_code == 401
 
 
+def test_patch_approval_activates_staff(client, db):
+    """Regression: setting Approved via PATCH must activate staff (mirrors review approve)."""
+    assert client.post("/api/v1/institutions/register", json=_payload()).status_code == 201
+    inst = db.query(Institution).filter(Institution.crn == "CRN-REG-100").first()
+    admin = db.query(User).filter(User.email == "admin@acmeexample.com").first()
+    # A system admin (superadmin flag) can PATCH the institution.
+    from app.core.security import get_password_hash as _gph
+    root = User(email="rootpatch@example.com", full_name="Root", password_hash=_gph("Password123!"), is_superadmin=True)
+    db.add(root)
+    db.commit()
+    tok = client.post("/api/v1/auth/login", json={"email": "rootpatch@example.com", "password": "Password123!"}).json()["access_token"]
+    r = client.patch(f"/api/v1/institutions/{inst.id}", json={"status": "Approved"}, headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 200, r.text
+    staff = db.query(Staff).filter(Staff.user_id == admin.id).first()
+    assert staff.is_active is True
+    login = client.post("/api/v1/auth/login", json={"email": "admin@acmeexample.com", "password": "Password123!"})
+    assert login.status_code == 200, login.text
+
+
 def test_tenant_isolation_between_registered_institutions(client, db):
     assert client.post("/api/v1/institutions/register", json=_payload()).status_code == 201
     assert client.post("/api/v1/institutions/register", json=_payload(

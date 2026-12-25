@@ -112,9 +112,13 @@ export function friendlyAuthError(err: any): string {
   const code = String((err?.details as any)?.detail?.code || (err?.details as any)?.code || '')
   if (code === 'ACCOUNT_PENDING_VERIFICATION' || code === 'NO_ROLE_ASSIGNED' || /pending verification|not yet active/i.test(msg))
     return 'Your institution registration is pending verification. Your administrator account activates once the institution is approved — please sign in again after approval.'
-  if (status === 403) return 'Your account is not authorized to sign in here.'
-  if (status === 423 || /suspend|disabled|deactivat/i.test(msg))
+  if (status === 423 || /inactiv|suspend|disabled|deactivat/i.test(msg))
     return 'Your account is currently disabled or suspended. Please contact support.'
+  if (status === 403) {
+    // Auth endpoints return safe, deliberate reasons (e.g. "Account inactive");
+    // show the backend reason instead of masking it behind a generic message.
+    return msg && msg.length <= 160 ? msg : 'Your account is not authorized to sign in here.'
+  }
   if (/approv|pending/i.test(msg)) return 'Your account is awaiting approval.'
   if (/expired/i.test(msg)) return 'This code has expired. Please request a new one.'
   if (status === 429 || /rate|too many/i.test(msg)) return 'Too many attempts. Please wait a moment and try again.'

@@ -214,7 +214,10 @@ def _verify_otp(db: Session, destination: str, code: str, purpose: str) -> None:
         OtpCode.purpose == purpose,
         OtpCode.consumed_at.is_(None),
     ).order_by(OtpCode.created_at.desc()).first()
-    if not otp or otp.expires_at < datetime.now(timezone.utc) or otp.attempts >= 5:
+    otp_expires = otp.expires_at if otp else None
+    if otp_expires is not None and otp_expires.tzinfo is None:
+        otp_expires = otp_expires.replace(tzinfo=timezone.utc)
+    if not otp or otp_expires < datetime.now(timezone.utc) or otp.attempts >= 5:
         raise HTTPException(status_code=400, detail="Invalid or expired OTP")
     if sha256(code) != otp.code_hash:
         otp.attempts += 1

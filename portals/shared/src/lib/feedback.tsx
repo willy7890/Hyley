@@ -130,8 +130,8 @@ export function friendlyError(err: any, fallback = 'Something went wrong. Please
     return 'An account with these details already exists.'
   }
   if (status === 429 || /rate|too many/i.test(msg)) return 'Too many attempts. Please wait a moment and try again.'
+  if (status === 423 || /inactiv|suspend|disabled|deactivat/i.test(msg)) return 'Your account is currently disabled or suspended. Please contact support.'
   if (status === 403) return 'Your account is not authorized to perform this action.'
-  if (status === 423 || /suspend|disabled|deactivat/i.test(msg)) return 'Your account is currently disabled or suspended. Please contact support.'
   if (/approv|pending/i.test(msg)) return 'Your account is awaiting approval.'
   if (/expired/i.test(msg)) return 'This code has expired. Please request a new one.'
   if (/verification|verify/i.test(msg)) return 'Verification failed. Please check the code and try again.'

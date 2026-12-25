@@ -190,6 +190,12 @@ def update_institution(
         if field == "status" and value not in VALID_STATUSES:
             raise HTTPException(status_code=422, detail="Invalid institution status")
         setattr(institution, field, value)
+    # Keep status/membership consistent with the verification-review path:
+    # an Approved institution must not leave its staff inactive (that strands
+    # the institution admin with no active role and a 403 on every login).
+    if institution.status == "Approved":
+        for staff in db.query(Staff).filter(Staff.institution_id == institution.id).all():
+            staff.is_active = True
     write_audit(db, current, "INSTITUTION_UPDATED", request, "institution", institution_id)
     db.commit()
     db.refresh(institution)
