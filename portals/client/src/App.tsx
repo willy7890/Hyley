@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom'
-import { useEffect, useState, createContext, useContext, type ReactNode } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation, useParams } from 'react-router-dom'
+const MeetingRoomPage = lazy(() => import('@shared/meetings/MeetingRoom'))
+import { useEffect, useState, createContext, useContext, lazy, Suspense, type ReactNode } from 'react'
 import { LayoutDashboard, Briefcase, MapPin, Receipt, MessageSquare, CalendarDays, Bell, FolderOpen, LifeBuoy, Settings, LogOut, Menu, X, Moon, Sun, Scale, ChevronRight } from 'lucide-react'
 import { ThemeProvider, useTheme } from '@shared/lib/theme'
 import { api, tokenStore } from '@shared/api/client'
@@ -62,6 +63,16 @@ const nav = [
   { to: '/support', icon: LifeBuoy, label: 'Support' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ]
+
+function MeetingJoinRoute() {
+  const { meetingId } = useParams()
+  const base = useBase()
+  return (
+    <Suspense fallback={<div className="py-10 text-[var(--text-secondary)]">Loading meeting room…</div>}>
+      <MeetingRoomPage meetingId={meetingId || ''} backTo={`${base}/meetings`} />
+    </Suspense>
+  )
+}
 
 function signOut(clear: () => void) {
   clear()
@@ -130,6 +141,7 @@ function Shell() {
             <Route path="/invoices" element={<InvoicesPage />} />
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/meetings" element={<MeetingsPage />} />
+            <Route path="/meetings/:meetingId/join" element={<MeetingJoinRoute />} />
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/support" element={<SupportPage />} />

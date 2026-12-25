@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom'
-import { useEffect, useState, createContext, useContext, type ReactNode } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation, useParams } from 'react-router-dom'
+const MeetingRoomPage = lazy(() => import('@shared/meetings/MeetingRoom'))
+import { useEffect, useState, createContext, useContext, lazy, Suspense, type ReactNode } from 'react'
 import {
   LayoutDashboard, Users, Briefcase, Receipt, CalendarDays,
   MessageSquare, Bell, FolderOpen, Search, MapPin, CreditCard,
@@ -74,6 +75,16 @@ const nav = [
   { to: '/support', icon: LifeBuoy, label: 'Support' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ]
+
+function MeetingJoinRoute() {
+  const { meetingId } = useParams()
+  const base = useBase()
+  return (
+    <Suspense fallback={<div className="py-10 text-[var(--text-secondary)]">Loading meeting room…</div>}>
+      <MeetingRoomPage meetingId={meetingId || ''} backTo={`${base}/calendar`} />
+    </Suspense>
+  )
+}
 
 function signOut(clear: () => void) {
   clear()
@@ -157,6 +168,7 @@ function Shell() {
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/invoices" element={<InvoicesPage />} />
             <Route path="/calendar" element={<MeetingsPage />} />
+            <Route path="/calendar/:meetingId/join" element={<MeetingJoinRoute />} />
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="/law-search" element={<LawSearchPage />} />

@@ -69,6 +69,29 @@ FEATURE_ENTERPRISE_FEATURES = os.getenv("FEATURE_ENTERPRISE_FEATURES", "False").
 # Case access sharing (SRS 7.1)
 CASE_INVITE_EXPIRY_HOURS = int(os.getenv("CASE_INVITE_EXPIRY_HOURS", "72"))
 
+# LiveKit (video meetings). LIVEKIT_API_SECRET is server-only: never expose it
+# to the frontend. It is used solely to mint short-lived participant tokens.
+def _clean_env(value: str | None) -> str | None:
+    """Strip whitespace/surrounding quotes pasted in from hosting dashboards."""
+    if value is None:
+        return None
+    value = value.strip().strip("\"'")
+    return value or None
+
+
+LIVEKIT_URL = _clean_env(os.getenv("LIVEKIT_URL"))
+if LIVEKIT_URL:
+    LIVEKIT_URL = LIVEKIT_URL.rstrip("/")
+    # Dashboard values are sometimes pasted as https:// — LiveKit needs wss://.
+    if LIVEKIT_URL.startswith("https://"):
+        LIVEKIT_URL = "wss://" + LIVEKIT_URL[len("https://"):]
+    elif LIVEKIT_URL.startswith("http://"):
+        LIVEKIT_URL = "ws://" + LIVEKIT_URL[len("http://"):]
+LIVEKIT_API_KEY = _clean_env(os.getenv("LIVEKIT_API_KEY"))
+LIVEKIT_API_SECRET = _clean_env(os.getenv("LIVEKIT_API_SECRET"))
+# Upper bound for a participant token lifetime, in seconds (default 2h, max 12h).
+LIVEKIT_TOKEN_MAX_TTL_SECONDS = int(os.getenv("LIVEKIT_TOKEN_MAX_TTL_SECONDS", "7200"))
+
 # System Administrator bootstrap (authorized provisioning only).
 # When configured, startup ensures this account exists and is associated with the SYSTEM_ADMIN role.
 # No public registration path grants this role.

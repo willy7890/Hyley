@@ -107,7 +107,8 @@ class Session(Base):
     user_agent = Column(String(500), nullable=True)
     ip_address = Column(String(45), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)  # logout / revoke-all: kills access immediately
+    rotated_at = Column(DateTime(timezone=True), nullable=True)  # refresh rotation: refresh token consumed, access valid until its own expiry
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     user = relationship("User", back_populates="sessions")
@@ -662,8 +663,21 @@ class Meeting(Base):
     ends_at = Column(DateTime(timezone=True), nullable=False)
     location = Column(String(255), nullable=True)
     meeting_url = Column(String(500), nullable=True)
+    # LiveKit room: opaque, backend-generated, contains no title/case data.
+    room_name = Column(String(120), nullable=True, unique=True, index=True)
+    status = Column(String(20), nullable=False, default="scheduled", index=True)  # scheduled|live|cancelled|completed
+    host_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    @property
+    def scheduled_start(self):
+        return self.starts_at
+
+    @property
+    def scheduled_end(self):
+        return self.ends_at
 
     case = relationship("Case", back_populates="meetings")
     participants = relationship("MeetingParticipant", back_populates="meeting", cascade="all, delete-orphan")
@@ -678,6 +692,7 @@ class MeetingParticipant(Base):
     status = Column(String(20), nullable=False, default="Invited")  # Invited|Accepted|Declined
 
     meeting = relationship("Meeting", back_populates="participants")
+    user = relationship("User")
 
 
 class CalendarEvent(Base):

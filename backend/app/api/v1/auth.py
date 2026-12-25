@@ -291,6 +291,7 @@ def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get
     session = db.query(Session).filter(
         Session.refresh_token_hash == sha256(payload.refresh_token),
         Session.revoked_at.is_(None),
+        Session.rotated_at.is_(None),
     ).first()
     if not session:
         raise HTTPException(status_code=401, detail="Refresh token revoked")
@@ -298,8 +299,12 @@ def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Account inactive")
 
-    # Rotation: revoke old session and issue a brand-new one.
-    session.revoked_at = datetime.now(timezone.utc)
+    # Rotation: consume this refresh token (single-use) and issue a brand-new
+    # session. Deliberately NOT revoked_at: the previous access token remains
+    # valid until its own short expiry, so concurrent tabs/requests holding it
+    # are not instantly rejected mid-flight when another caller rotates.
+    # Logout and revoke-all still set revoked_at and kill access immediately.
+    session.rotated_at = datetime.now(timezone.utc)
     db.commit()
     return _issue_tokens(db, user, session.platform, request)
 
@@ -338,6 +343,7 @@ def list_sessions(db: Session = Depends(get_db), current: CurrentUser = Depends(
         "created_at": s.created_at,
         "expires_at": s.expires_at,
         "revoked_at": s.revoked_at,
+        "rotated_at": s.rotated_at,
         "current": s.access_jti == current.jti,
     } for s in rows]
 
