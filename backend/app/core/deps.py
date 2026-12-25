@@ -100,7 +100,13 @@ async def get_current_user(
 
     roles, institution_ids, client_id, staff_profiles = _load_principal(db, user)
     if not roles:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No role assigned")
+        # Authenticated, but no active workspace membership (e.g. institution
+        # registration still pending verification — staff rows stay inactive
+        # until approval). 403, not 401: the session itself is valid.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={
+            "code": "NO_ROLE_ASSIGNED",
+            "message": "Your account is not yet active in any workspace. If you registered an institution, it is pending verification and activates on approval.",
+        })
 
     return CurrentUser(
         id=user.id,

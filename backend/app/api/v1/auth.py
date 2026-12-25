@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, DEBUG, ENVIRONMENT
 from app.core.database import get_db
-from app.core.deps import CurrentUser, get_current_user, sha256, write_audit
+from app.core.deps import CurrentUser, _load_principal, get_current_user, sha256, write_audit
 from app.core.security import (
     LoginRateLimiter,
     OTPRateLimiter,
@@ -110,6 +110,16 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account inactive")
+    # Accounts with no active workspace membership (e.g. an institution
+    # registration still pending verification, whose staff row stays inactive
+    # until approval) cannot sign in yet. Fail clearly with 403 instead of
+    # issuing tokens that every workspace then rejects with the same 403.
+    _roles, _, _, _ = _load_principal(db, user)
+    if not _roles:
+        raise HTTPException(status_code=403, detail={
+            "code": "ACCOUNT_PENDING_VERIFICATION",
+            "message": "Your institution registration is pending verification. Your administrator account activates once the institution is approved — please sign in again after approval.",
+        })
 
     # SRS 11.1: Staff/Admin MFA (credentials + OTP). Clients use CRN+OTP/PIN flow.
     if _mfa_required_for_user(user):
