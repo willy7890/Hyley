@@ -109,6 +109,9 @@ export function friendlyAuthError(err: any): string {
     return 'Unable to connect to the server. Please check your internet connection and try again.'
   if (status === 401 || /invalid.*(password|credential|otp|code|crn)/i.test(msg))
     return 'The details you entered are incorrect. Please check and try again.'
+  const code = String((err?.details as any)?.detail?.code || (err?.details as any)?.code || '')
+  if (code === 'ACCOUNT_PENDING_VERIFICATION' || code === 'NO_ROLE_ASSIGNED' || /pending verification|not yet active/i.test(msg))
+    return 'Your institution registration is pending verification. Your administrator account activates once the institution is approved — please sign in again after approval.'
   if (status === 403) return 'Your account is not authorized to sign in here.'
   if (status === 423 || /suspend|disabled|deactivat/i.test(msg))
     return 'Your account is currently disabled or suspended. Please contact support.'

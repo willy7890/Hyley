@@ -119,8 +119,13 @@ export function friendlyError(err: any, fallback = 'Something went wrong. Please
   if (!msg || msg === 'Failed to fetch' || status === 0)
     return 'Unable to connect to the server. Please check your internet connection and try again.'
   if (status === 401 || /invalid.*(password|credential|otp|code)/i.test(msg)) return 'Invalid credentials. Please check your details and try again.'
+  const code = String((err?.details as any)?.detail?.code || (err?.details as any)?.code || '')
+  if (code === 'ACCOUNT_PENDING_VERIFICATION' || code === 'NO_ROLE_ASSIGNED' || /pending verification|not yet active/i.test(msg)) {
+    return 'Your institution registration is pending verification. Your administrator account activates once the institution is approved — please sign in again after approval.'
+  }
   if (status === 409 || /already exists|duplicate|already registered/i.test(msg)) {
-    if (/crn/i.test(msg)) return 'This institution CRN is already registered. If the institution already exists, sign in instead.'
+    if (/crn/i.test(msg)) return 'This institution CRN is already registered. If this is your institution, sign in with the administrator account you created instead of registering again.'
+    if (/phone/i.test(msg)) return 'An account with this phone number is already registered. Sign in or use a different phone number.'
     if (/email/i.test(msg)) return 'This administrator email is already registered. Sign in or use a different email.'
     return 'An account with these details already exists.'
   }
