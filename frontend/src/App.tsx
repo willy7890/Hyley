@@ -19,6 +19,14 @@ import Notifications from "./pages/Notifications"
 import System from "./pages/System"
 import Sidebar from "./components/layout/Sidebar"
 import ThemeToggle from "./components/layout/ThemeToggle"
+import "./public/landing.css"
+import { LandingPage } from "./public/LandingPage"
+import { RegisterPage } from "./public/RegisterPage"
+import { ForgotPasswordPage } from "./public/ForgotPasswordPage"
+import { AboutPage } from "./public/AboutPage"
+import { PrivacyPage } from "./public/PrivacyPage"
+import { TermsPage } from "./public/TermsPage"
+import { ServicesPage } from "./public/ServicesPage"
 
 type Me = { full_name: string; email: string; roles: string[]; is_superadmin?: boolean }
 
@@ -312,7 +320,15 @@ export default function App() {
     <Router>
       <ThemeProvider>
         <Routes>
-          <Route path="/" element={<PortalSelectionPage />} />
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/services" element={<ServicesPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/signup" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/portals" element={<PortalSelectionPage />} />
           <Route path="/admin" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />
           <Route path="/login" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />
           <Route path="/*" element={me ? <ProtectedAdmin me={me} onLogout={logout} /> : <Navigate to="/admin" replace />} />

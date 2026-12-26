@@ -1,3 +1,4 @@
+import path from "path"
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
@@ -20,6 +21,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": "/src",
+      "@shared": path.resolve(import.meta.dirname, "../portals/shared/src"),
     },
   },
 })
