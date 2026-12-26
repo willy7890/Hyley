@@ -4,9 +4,10 @@ from app.models.entities import Role, Staff, User
 from app.core.security import get_password_hash
 
 
-def _make_user(db, email, crn=None, pin=None):
+def _make_user(db, email, crn=None, pin=None, phone=None):
     user = User(
         email=email,
+        phone=phone,
         full_name="Test User",
         password_hash=get_password_hash("Password123!"),
         crn=crn,
@@ -35,6 +36,194 @@ def test_login_wrong_password(client, db):
         "email": "user2@example.com", "password": "wrong",
     })
     assert response.status_code == 401
+
+
+def test_staff_login_sends_mfa_code_to_registered_email(client, db, monkeypatch):
+    from app.api.v1 import auth
+
+    _make_user(db, "mfa@example.com")
+    delivered = []
+    monkeypatch.setattr(auth, "_mfa_required_for_user", lambda _user: True)
+    monkeypatch.setattr(auth, "_send_mfa_email", lambda destination, code: delivered.append((destination, code)) or True)
+    monkeypatch.setattr(auth, "DEBUG", False)
+
+    response = client.post("/api/v1/auth/login", json={
+        "email": "mfa@example.com",
+        "password": "Password123!",
+        "platform": "legal_web",
+    })
+
+    assert response.status_code == 200, response.text
+    assert response.json()["mfa_required"] is True
+    assert "dev_code" not in response.json()
+    assert delivered[0][0] == "mfa@example.com"
+    assert len(delivered[0][1]) == 6 and delivered[0][1].isdigit()
+
+
+def test_staff_can_login_with_phone_and_receive_otp_by_email(client, db, monkeypatch):
+    from app.api.v1 import auth
+
+    _make_user(db, "phone-login@example.com", phone="+255700123456")
+    delivered = []
+    monkeypatch.setattr(auth, "_mfa_required_for_user", lambda _user: True)
+    monkeypatch.setattr(auth, "_send_mfa_email", lambda destination, code: delivered.append((destination, code)) or True)
+    monkeypatch.setattr(auth, "DEBUG", False)
+
+    challenge = client.post("/api/v1/auth/login", json={
+        "email": "  +255700123456  ",
+        "password": "Password123!",
+        "platform": "legal_web",
+    })
+
+    assert challenge.status_code == 200, challenge.text
+    assert challenge.json()["destination_hint"] == "p***@example.com"
+    assert delivered[0][0] == "phone-login@example.com"
+
+    verified = client.post("/api/v1/auth/login/mfa", json={
+        "email": "+255700123456",
+        "password": "Password123!",
+        "otp": delivered[0][1],
+        "platform": "legal_web",
+    })
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["access_token"]
+
+
+def test_development_login_uses_dev_code_for_placeholder_smtp(client, db, monkeypatch):
+    from app.api.v1 import auth
+
+    _make_user(db, "local-mfa@example.com")
+    monkeypatch.setattr(auth, "_mfa_required_for_user", lambda _user: True)
+    monkeypatch.setattr(auth, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(auth, "DEBUG", True)
+    monkeypatch.setattr(auth, "ENVIRONMENT", "development")
+
+    response = client.post("/api/v1/auth/login", json={
+        "email": "local-mfa@example.com",
+        "password": "Password123!",
+        "platform": "legal_web",
+    })
+
+    assert response.status_code == 200, response.text
+    assert len(response.json()["dev_code"]) == 6
+
+
+def test_staff_login_fails_if_mfa_email_cannot_be_delivered(client, db, monkeypatch):
+    from app.api.v1 import auth
+
+    _make_user(db, "mfa-undeliverable@example.com")
+    monkeypatch.setattr(auth, "_mfa_required_for_user", lambda _user: True)
+    monkeypatch.setattr(auth, "_send_mfa_email", lambda _destination, _code: False)
+    monkeypatch.setattr(auth, "DEBUG", False)
+    monkeypatch.setattr(auth, "ENVIRONMENT", "production")
+
+    response = client.post("/api/v1/auth/login", json={
+        "email": "mfa-undeliverable@example.com",
+        "password": "Password123!",
+        "platform": "legal_web",
+    })
+
+    assert response.status_code == 503
+    assert "Email delivery is not configured" in response.json()["detail"]
+
+
+def test_staff_login_requires_a_valid_one_time_code(client, db, monkeypatch):
+    from app.api.v1 import auth
+
+    _make_user(db, "mfa-verify@example.com")
+    delivered = []
+    monkeypatch.setattr(auth, "_mfa_required_for_user", lambda _user: True)
+    monkeypatch.setattr(auth, "_send_mfa_email", lambda destination, code: delivered.append((destination, code)) or True)
+    monkeypatch.setattr(auth, "DEBUG", False)
+
+    challenge = client.post("/api/v1/auth/login", json={
+        "email": "mfa-verify@example.com",
+        "password": "Password123!",
+        "platform": "legal_web",
+    })
+    assert challenge.status_code == 200, challenge.text
+    assert "access_token" not in challenge.json()
+
+    wrong_code = f"{(int(delivered[0][1]) + 1) % 1_000_000:06d}"
+    invalid = client.post("/api/v1/auth/login/mfa", json={
+        "email": "mfa-verify@example.com",
+        "password": "Password123!",
+        "otp": wrong_code,
+        "platform": "legal_web",
+    })
+    assert invalid.status_code == 400
+
+    verified = client.post("/api/v1/auth/login/mfa", json={
+        "email": "mfa-verify@example.com",
+        "password": "Password123!",
+        "otp": delivered[0][1],
+        "platform": "legal_web",
+    })
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["access_token"] and verified.json()["refresh_token"]
+
+    reused = client.post("/api/v1/auth/login/mfa", json={
+        "email": "mfa-verify@example.com",
+        "password": "Password123!",
+        "otp": delivered[0][1],
+        "platform": "legal_web",
+    })
+    assert reused.status_code == 400
+
+
+def test_staff_login_limits_verification_code_resends(client, db, monkeypatch):
+    from app.api.v1 import auth
+
+    _make_user(db, "mfa-limited@example.com")
+    monkeypatch.setattr(auth, "_mfa_required_for_user", lambda _user: True)
+    monkeypatch.setattr(auth, "_send_mfa_email", lambda _destination, _code: True)
+
+    request = {
+        "email": "mfa-limited@example.com",
+        "password": "Password123!",
+        "platform": "legal_web",
+    }
+    for _ in range(auth.OTP_RATE_LIMIT):
+        assert client.post("/api/v1/auth/login", json=request).status_code == 200
+
+    limited = client.post("/api/v1/auth/login", json=request)
+    assert limited.status_code == 429
+
+
+def test_send_mfa_email_uses_configured_smtp(monkeypatch):
+    from app.api.v1 import auth
+
+    sent_messages = []
+
+    class FakeSmtp:
+        def __init__(self, host, port, timeout):
+            assert (host, port, timeout) == ("smtp.test", 587, 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def starttls(self, context):
+            assert context is not None
+
+        def login(self, _username, _password):
+            pass
+
+        def send_message(self, message):
+            sent_messages.append(message)
+            return {}
+
+    monkeypatch.setattr(auth, "SMTP_HOST", "smtp.test")
+    monkeypatch.setattr(auth, "SMTP_PORT", 587)
+    monkeypatch.setattr(auth, "SMTP_USER", "mailer")
+    monkeypatch.setattr(auth, "SMTP_PASSWORD", "test-password")
+    monkeypatch.setattr(auth.smtplib, "SMTP", FakeSmtp)
+
+    assert auth._send_mfa_email("user@example.com", "123456") is True
+    assert sent_messages[0]["To"] == "user@example.com"
+    assert "123456" in sent_messages[0].get_content()
 
 
 def test_me_requires_token(client):

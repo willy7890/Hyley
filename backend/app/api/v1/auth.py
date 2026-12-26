@@ -4,13 +4,26 @@ from __future__ import annotations
 
 import os
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, DEBUG, ENVIRONMENT
+from app.core.config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    DEBUG,
+    EMAIL_FROM,
+    ENVIRONMENT,
+    SMTP_HOST,
+    SMTP_PASSWORD,
+    SMTP_PORT,
+    SMTP_USER,
+)
 from app.core.database import get_db
 from app.core.deps import CurrentUser, _load_principal, get_current_user, sha256, write_audit
 from app.core.security import (
@@ -27,6 +40,7 @@ from app.models.entities import OtpCode, SecurityEvent, Session, User
 from app.schemas import (
     ClientLoginRequest,
     LoginRequest,
+    MfaLoginRequest,
     MeResponse,
     OtpRequest,
     OtpVerifyRequest,
@@ -42,6 +56,54 @@ OTP_TTL_MINUTES = 10
 OTP_RATE_LIMIT = 3  # per hour per destination
 _login_limiter = LoginRateLimiter(max_attempts=10, window_minutes=5)
 _otp_limiter = OTPRateLimiter(max_requests=5, window_minutes=60)
+
+
+def _send_mfa_email(destination: str, code: str) -> bool:
+    if not SMTP_HOST or SMTP_HOST.strip().lower() in {"smtp.example.com", "example.com"}:
+        return False
+    if bool(SMTP_USER) != bool(SMTP_PASSWORD):
+        raise HTTPException(status_code=503, detail="Email delivery is not configured correctly.")
+
+    message = EmailMessage()
+    message["Subject"] = "Your Hyley sign-in verification code"
+    message["From"] = EMAIL_FROM
+    message["To"] = destination
+    message.set_content(
+        f"Your Hyley sign-in verification code is {code}. "
+        f"It expires in {OTP_TTL_MINUTES} minutes. Do not share this code."
+    )
+
+    try:
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(
+                SMTP_HOST,
+                SMTP_PORT,
+                timeout=10,
+                context=ssl.create_default_context(),
+            ) as smtp:
+                if SMTP_USER and SMTP_PASSWORD:
+                    smtp.login(SMTP_USER, SMTP_PASSWORD)
+                refused = smtp.send_message(message)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as smtp:
+                smtp.starttls(context=ssl.create_default_context())
+                if SMTP_USER and SMTP_PASSWORD:
+                    smtp.login(SMTP_USER, SMTP_PASSWORD)
+                refused = smtp.send_message(message)
+        if refused:
+            raise smtplib.SMTPRecipientsRefused(refused)
+    except (OSError, smtplib.SMTPException) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not deliver the verification code. Please try again later.",
+        ) from exc
+    return True
+
+
+def _find_login_user(db: Session, identifier: str) -> User | None:
+    return db.query(User).filter(
+        or_(User.email == identifier, User.phone == identifier)
+    ).first()
 
 
 def _issue_tokens(db: Session, user: User, platform: str, request: Request) -> TokenResponse:
@@ -95,7 +157,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     ip = get_client_ip(request)
     if not _login_limiter.is_allowed(f"login:{ip}"):
         raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
-    user = db.query(User).filter(User.email == payload.email).first()
+    user = _find_login_user(db, payload.email)
     if not user or not verify_password(payload.password, user.password_hash):
         db.add(SecurityEvent(
             event_type="LOGIN_FAILED",
@@ -123,6 +185,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     # SRS 11.1: Staff/Admin MFA (credentials + OTP). Clients use CRN+OTP/PIN flow.
     if _mfa_required_for_user(user):
+        since = datetime.now(timezone.utc) - timedelta(hours=1)
+        recent_challenges = db.query(OtpCode).filter(
+            OtpCode.destination == user.email,
+            OtpCode.purpose == "mfa_login",
+            OtpCode.created_at >= since,
+        ).count()
+        if recent_challenges >= OTP_RATE_LIMIT:
+            raise HTTPException(status_code=429, detail="Too many verification codes requested. Please try again later.")
+
         code = f"{secrets.randbelow(1_000_000):06d}"
         db.add(OtpCode(
             destination=user.email,
@@ -132,11 +203,17 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         ))
         db.add(SecurityEvent(event_type="MFA_CHALLENGE_ISSUED", user_id=user.id, severity="LOW",
                              details={"platform": payload.platform}, ip_address=get_client_ip(request)))
+        email_sent = _send_mfa_email(user.email, code)
+        if not email_sent and not (DEBUG and ENVIRONMENT == "development"):
+            raise HTTPException(
+                status_code=503,
+                detail="Email delivery is not configured. Contact your administrator.",
+            )
         db.commit()
         result = {
             "mfa_required": True,
             "message": "MFA verification required. Submit OTP to /api/v1/auth/login/mfa.",
-            "destination_hint": (user.email[:2] + "***") if user.email else None,
+            "destination_hint": f"{user.email[:1]}***@{user.email.rsplit('@', 1)[-1]}",
             "expires_in": OTP_TTL_MINUTES * 60,
         }
         if DEBUG and ENVIRONMENT == "development":
@@ -151,26 +228,20 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 @router.post("/login/mfa")
-def login_mfa(payload: dict, request: Request, db: Session = Depends(get_db)):
+def login_mfa(payload: MfaLoginRequest, request: Request, db: Session = Depends(get_db)):
     """Complete staff/admin MFA login (SRS 11.1)."""
     ip = get_client_ip(request)
     if not _login_limiter.is_allowed(f"mfa:{ip}"):
         raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
-    email = (payload.get("email") or "").strip()
-    password = payload.get("password") or ""
-    otp = (payload.get("otp") or "").strip()
-    platform = (payload.get("platform") or "admin_web").strip()
-    if not email or not password or not otp:
-        raise HTTPException(status_code=422, detail="email, password and otp are required")
-    user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(password, user.password_hash) or not user.is_active:
+    user = _find_login_user(db, payload.email)
+    if not user or not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not _is_staff_or_admin_user(user):
         raise HTTPException(status_code=403, detail="MFA login not applicable")
-    _verify_otp(db, user.email, otp, "mfa_login")
-    tokens = _issue_tokens(db, user, platform, request)
+    _verify_otp(db, user.email, payload.otp, "mfa_login")
+    tokens = _issue_tokens(db, user, payload.platform, request)
     db.add(SecurityEvent(event_type="LOGIN_SUCCESS_MFA", user_id=user.id, severity="LOW",
-                         details={"platform": platform}, ip_address=ip))
+                         details={"platform": payload.platform}, ip_address=ip))
     db.commit()
     return tokens
 

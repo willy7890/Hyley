@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, institution_scope, require_permission, require_system_permission, write_audit
-from app.core.security import get_password_hash
+from app.core.security import create_access_token, decode_token, get_password_hash
 from app.models.entities import (
     DocumentSubmissionVersion, Institution, InstitutionDocument, Notification, Role, SecurityEvent, Staff, User,
     SubscriptionPlan, InstitutionSubscription,
@@ -23,6 +23,7 @@ from app.schemas import (
     InstitutionCreate,
     InstitutionDocOut,
     InstitutionOut,
+    InstitutionRegistrationOut,
     InstitutionUpdate,
     Page,
     VerificationAction,
@@ -37,6 +38,7 @@ ALLOWED_VERIFICATION_MIME = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 REQUIRED_VERIFICATION_DOCS = {"business_licence", "nin", "certificate_of_incorporation"}
+REGISTRATION_UPLOAD_TOKEN_MINUTES = 24 * 60
 
 router = APIRouter(prefix="/institutions", tags=["Institutions"])
 
@@ -62,7 +64,7 @@ def _registration_conflict(code: str, field: str, message: str) -> HTTPException
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": code, "field": field, "message": message})
 
 
-@router.post("/register", response_model=InstitutionOut, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=InstitutionRegistrationOut, status_code=status.HTTP_201_CREATED)
 def register_institution(payload: InstitutionCreate, request: Request, db: Session = Depends(get_db)):
     from sqlalchemy import func as _func
     # Field-specific duplicate checks before creating anything (case-insensitive
@@ -88,6 +90,10 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
         )
     if not payload.admin_password:
         raise HTTPException(status_code=422, detail="admin_password is required for legal official registration")
+    role = db.query(Role).filter(Role.code == "INSTITUTION_ADMIN").first()
+    if not role:
+        raise HTTPException(status_code=503, detail="Institution registration is not available right now.")
+
     # Never log or persist raw NIN beyond hashed/masked derivation.
     nin_hash = _hash_nin(payload.applicant_nin) if payload.applicant_nin else None
     nin_masked = _mask_nin(payload.applicant_nin) if payload.applicant_nin else None
@@ -109,17 +115,15 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
 
     # Bootstrapping registrant account (Institution Administrator role assigned only after approval - SRS 3.1.4).
     # Account is created but staff membership is inactive until approval.
-    role = db.query(Role).filter(Role.code == "INSTITUTION_ADMIN").first()
-    if role:
-        admin_user = User(
-            email=str(admin_email),
-            password_hash=get_password_hash(payload.admin_password),
-            full_name=payload.applicant_full_name or f"{payload.name} Administrator",
-            phone=payload.applicant_phone or payload.phone,
-        )
-        db.add(admin_user)
-        db.flush()
-        db.add(Staff(user_id=admin_user.id, institution_id=institution.id, role_id=role.id, is_active=False))
+    admin_user = User(
+        email=str(admin_email),
+        password_hash=get_password_hash(payload.admin_password),
+        full_name=payload.applicant_full_name or f"{payload.name} Administrator",
+        phone=payload.applicant_phone or payload.phone,
+    )
+    db.add(admin_user)
+    db.flush()
+    db.add(Staff(user_id=admin_user.id, institution_id=institution.id, role_id=role.id, is_active=False))
 
     # Notify system admins / verification officers (SRS 3.1.1/3.1.5).
     for sa in db.query(User).filter(User.is_superadmin == True).all():  # noqa: E712
@@ -137,7 +141,70 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
     ))
     db.commit()
     db.refresh(institution)
-    return institution
+    response = InstitutionOut.model_validate(institution).model_dump()
+    response["registration_upload_token"] = create_access_token(
+        {
+            "sub": str(admin_user.id),
+            "jti": str(uuid.uuid4()),
+            "purpose": "institution_registration_upload",
+            "institution_id": str(institution.id),
+        },
+        expires_minutes=REGISTRATION_UPLOAD_TOKEN_MINUTES,
+    )
+    response["registration_token_expires_in"] = REGISTRATION_UPLOAD_TOKEN_MINUTES * 60
+    return response
+
+
+def _registration_upload_user(
+    institution_id: UUID,
+    request: Request,
+    db: Session,
+) -> tuple[CurrentUser, Institution]:
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="Registration upload token required")
+
+    claims = decode_token(token.strip())
+    if claims.get("purpose") != "institution_registration_upload" or claims.get("institution_id") != str(institution_id):
+        raise HTTPException(status_code=403, detail="Registration upload token is not valid for this institution")
+    try:
+        user_id = UUID(claims.get("sub", ""))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid registration upload token")
+    jti = claims.get("jti")
+    if not jti:
+        raise HTTPException(status_code=401, detail="Invalid registration upload token")
+
+    institution = db.query(Institution).filter(Institution.id == institution_id).first()
+    user = db.query(User).filter(User.id == user_id, User.is_active.is_(True)).first()
+    staff = db.query(Staff).filter(
+        Staff.institution_id == institution_id,
+        Staff.user_id == user_id,
+    ).first()
+    if (
+        not institution
+        or not user
+        or not staff
+        or staff.is_active
+        or user.email != (institution.applicant_email or institution.email)
+        or institution.status != "Pending Verification"
+    ):
+        raise HTTPException(status_code=403, detail="Registration upload is no longer available")
+
+    current = CurrentUser(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        role_codes=[],
+        institution_ids=[institution.id],
+        client_id=None,
+        staff_profiles=[staff.id],
+        is_superadmin=False,
+        platform="registration",
+        jti=jti,
+    )
+    return current, institution
 
 
 @router.get("", response_model=Page[InstitutionOut])
@@ -249,17 +316,14 @@ def list_verification_document_versions(
     ]
 
 
-@router.post("/{institution_id}/documents/upload", response_model=InstitutionDocOut, status_code=201)
-async def upload_verification_document(
+async def _store_verification_document(
     institution_id: UUID,
-    document_type: str = Query(...),
-    file: UploadFile = File(...),
-    request: Request = None,
-    db: Session = Depends(get_db),
-    current: CurrentUser = Depends(require_permission("institutions.manage")),
-):
-    """Secure verification document upload/resubmission (SRS 3.1)."""
-    institution_scope(institution_id, current)
+    document_type: str,
+    file: UploadFile,
+    request: Request,
+    db: Session,
+    current: CurrentUser,
+) -> InstitutionDocument:
     if document_type not in REQUIRED_VERIFICATION_DOCS:
         raise HTTPException(status_code=422, detail="Invalid verification document type")
     content = await file.read()
@@ -337,14 +401,39 @@ async def upload_verification_document(
     return doc
 
 
-@router.post("/{institution_id}/submit", response_model=InstitutionOut)
-def submit_institution_registration(
+@router.post("/registration/{institution_id}/documents/upload", response_model=InstitutionDocOut, status_code=201)
+async def upload_registration_document(
     institution_id: UUID,
-    request: Request,
+    document_type: str = Query(...),
+    file: UploadFile = File(...),
+    request: Request = None,
+    db: Session = Depends(get_db),
+):
+    """Upload verification documents using a short-lived, institution-scoped registration token."""
+    current, _institution = _registration_upload_user(institution_id, request, db)
+    return await _store_verification_document(institution_id, document_type, file, request, db, current)
+
+
+@router.post("/{institution_id}/documents/upload", response_model=InstitutionDocOut, status_code=201)
+async def upload_verification_document(
+    institution_id: UUID,
+    document_type: str = Query(...),
+    file: UploadFile = File(...),
+    request: Request = None,
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_permission("institutions.manage")),
 ):
-    """Submit registration for admin review. Requires all 3 mandatory documents."""
+    """Secure verification document upload/resubmission (SRS 3.1)."""
+    institution_scope(institution_id, current)
+    return await _store_verification_document(institution_id, document_type, file, request, db, current)
+
+
+def _submit_institution_registration(
+    institution_id: UUID,
+    request: Request,
+    db: Session,
+    current: CurrentUser,
+) -> Institution:
     institution_scope(institution_id, current)
     institution = db.query(Institution).filter(Institution.id == institution_id).first()
     if not institution:
@@ -369,6 +458,27 @@ def submit_institution_registration(
     db.commit()
     db.refresh(institution)
     return institution
+
+
+@router.post("/registration/{institution_id}/submit", response_model=InstitutionOut)
+def submit_registration_documents(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    current, _institution = _registration_upload_user(institution_id, request, db)
+    return _submit_institution_registration(institution_id, request, db, current)
+
+
+@router.post("/{institution_id}/submit", response_model=InstitutionOut)
+def submit_institution_registration(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: CurrentUser = Depends(require_permission("institutions.manage")),
+):
+    """Submit registration for admin review. Requires all 3 mandatory documents."""
+    return _submit_institution_registration(institution_id, request, db, current)
 
 
 @router.post("/{institution_id}/documents", response_model=InstitutionDocOut, status_code=201)

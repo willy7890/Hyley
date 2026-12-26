@@ -1,0 +1,182 @@
+.hy-splash {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  min-height: 100vh;
+  min-height: 100svh;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 48%, #06271c 0%, #031d14 53%, #00160f 100%);
+  color: #f8fbf9;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+}
+
+.hy-splash.is-exiting {
+  animation: hy-splash-exit 420ms ease-in both;
+  pointer-events: none;
+}
+
+.hy-splash-orb {
+  position: absolute;
+  z-index: -1;
+  width: clamp(250px, 42vw, 360px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgba(0, 86, 61, 0.17);
+  pointer-events: none;
+}
+
+.hy-splash-orb--top {
+  top: -10vh;
+  right: -10vw;
+}
+
+.hy-splash-orb--bottom {
+  bottom: -14vh;
+  left: -13vw;
+  width: clamp(300px, 46vw, 390px);
+  background: rgba(0, 76, 54, 0.17);
+}
+
+.hy-splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0 20px;
+  transform: translateY(-3.5vh);
+}
+
+.hy-splash-mark {
+  display: grid;
+  width: 134px;
+  height: 134px;
+  place-items: center;
+  margin-bottom: 55px;
+  border: 3px solid #08b889;
+  border-radius: 50%;
+  color: #08b889;
+  animation: hy-splash-bounce 1.25s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+
+.hy-splash-title {
+  margin: 0;
+  color: #f8fbf9;
+  font-size: clamp(36px, 10.5vw, 46px);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  line-height: 1.15;
+}
+
+.hy-splash-rule {
+  width: 52px;
+  height: 3px;
+  margin-top: 19px;
+  border-radius: 999px;
+  background: #08b889;
+}
+
+.hy-splash-tagline {
+  margin: 18px 0 0;
+  color: #08b889;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  line-height: 1.4;
+}
+
+.hy-splash-caption {
+  margin: 5px 0 0;
+  color: #b2c2bd;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.005em;
+  line-height: 1.5;
+}
+
+.hy-splash-indicator {
+  position: absolute;
+  top: 74.5%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  transform: translateX(-50%);
+}
+
+.hy-splash-indicator span {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #075940;
+  animation: hy-splash-dot-in 420ms ease-out both;
+}
+
+.hy-splash-indicator span:nth-child(2) {
+  animation-delay: 90ms;
+}
+
+.hy-splash-indicator span:nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.hy-splash-indicator span.is-active {
+  background: #2ab38c;
+  box-shadow: 0 0 9px rgba(42, 179, 140, 0.25);
+}
+
+@media (max-height: 680px) {
+  .hy-splash-content {
+    transform: translateY(-5vh) scale(0.82);
+  }
+
+  .hy-splash-indicator {
+    top: 82%;
+  }
+}
+
+@keyframes hy-splash-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-8px);
+  }
+  58% {
+    transform: translateY(2px);
+  }
+  78% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes hy-splash-dot-in {
+  from {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes hy-splash-exit {
+  to {
+    opacity: 0;
+    transform: scale(1.025);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hy-splash,
+  .hy-splash-mark,
+  .hy-splash-indicator span {
+    animation-duration: 1ms;
+  }
+}

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Generic, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 T = TypeVar("T")
 
@@ -31,9 +31,26 @@ class Page(BaseModel, Generic[T]):
 # --------------------------------------------------------------------------- #
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=128)
     platform: str = Field(default="admin_web", pattern="^(admin_web|legal_web|client_web|legal_android|client_android)$")
+
+    @field_validator("email")
+    @classmethod
+    def trim_login_identifier(cls, value: str) -> str:
+        return value.strip()
+
+
+class MfaLoginRequest(BaseModel):
+    email: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+    otp: str = Field(pattern=r"^\d{6}$")
+    platform: str = Field(default="admin_web", pattern="^(admin_web|legal_web|client_web|legal_android|client_android)$")
+
+    @field_validator("email")
+    @classmethod
+    def trim_login_identifier(cls, value: str) -> str:
+        return value.strip()
 
 
 class OtpRequest(BaseModel):
@@ -141,6 +158,11 @@ class InstitutionOut(ORMModel):
     company_registration_details: str | None = None
     professional_credentials: str | None = None
     created_at: datetime
+
+
+class InstitutionRegistrationOut(InstitutionOut):
+    registration_upload_token: str
+    registration_token_expires_in: int
 
 
 class InstitutionDocOut(ORMModel):

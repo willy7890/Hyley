@@ -32,6 +32,59 @@ def test_register_success_pending_and_inactive_admin(client, db):
     assert staff is not None and staff.is_active is False  # until approval
 
 
+def test_registration_token_uploads_documents_and_submits_for_review(client, db, monkeypatch, tmp_path):
+    from app.api.v1 import institutions as institutions_api
+
+    monkeypatch.setattr(institutions_api, "STORAGE_DIR", tmp_path)
+    registration = client.post("/api/v1/institutions/register", json=_payload(
+        applicant_nin="NIN123456789",
+        business_licence_details="BL-2026-001",
+        company_registration_details="REG-2026-001",
+        professional_credentials="Advocate, TLS 12345",
+    ))
+    assert registration.status_code == 201, registration.text
+    body = registration.json()
+    institution_id = body["id"]
+    headers = {"Authorization": f"Bearer {body['registration_upload_token']}"}
+
+    # The short-lived registration token is intentionally not a workspace login token.
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+    wrong_institution = client.post(
+        f"/api/v1/institutions/registration/{uuid4()}/documents/upload?document_type=business_licence",
+        headers=headers,
+        files={"file": ("licence.pdf", b"%PDF-1.4 test", "application/pdf")},
+    )
+    assert wrong_institution.status_code == 403
+
+    incomplete = client.post(
+        f"/api/v1/institutions/registration/{institution_id}/submit",
+        headers=headers,
+    )
+    assert incomplete.status_code == 422
+
+    for document_type in ("business_licence", "nin", "certificate_of_incorporation"):
+        uploaded = client.post(
+            f"/api/v1/institutions/registration/{institution_id}/documents/upload?document_type={document_type}",
+            headers=headers,
+            files={"file": (f"{document_type}.pdf", b"%PDF-1.4 test", "application/pdf")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+
+    submitted = client.post(
+        f"/api/v1/institutions/registration/{institution_id}/submit",
+        headers=headers,
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["status"] == "Submitted"
+
+    upload_after_submission = client.post(
+        f"/api/v1/institutions/registration/{institution_id}/documents/upload?document_type=nin",
+        headers=headers,
+        files={"file": ("nin.pdf", b"%PDF-1.4 test", "application/pdf")},
+    )
+    assert upload_after_submission.status_code == 403
+
+
 def test_duplicate_crn_returns_field_specific_409(client, db):
     assert client.post("/api/v1/institutions/register", json=_payload()).status_code == 201
     r = client.post("/api/v1/institutions/register", json=_payload())

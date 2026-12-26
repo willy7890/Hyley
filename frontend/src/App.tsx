@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom"
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from "react-router-dom"
 import { Bell, Search, LogOut } from "lucide-react"
 import { useEffect, useState } from "react"
 import { ThemeProvider } from "@/lib/theme"
@@ -20,8 +20,10 @@ import System from "./pages/System"
 import Sidebar from "./components/layout/Sidebar"
 import ThemeToggle from "./components/layout/ThemeToggle"
 import "./public/landing.css"
-import { LandingPage } from "./public/LandingPage"
-import { RegisterPage } from "./public/RegisterPage"
+import { SplashPage } from "./public/SplashPage"
+import { PortalWelcomePage } from "./public/PortalWelcomePage"
+import { FirmSignInPage } from "./public/FirmSignInPage"
+import { FirmRegistrationPage } from "./public/FirmRegistrationPage"
 import { ForgotPasswordPage } from "./public/ForgotPasswordPage"
 import { AboutPage } from "./public/AboutPage"
 import { PrivacyPage } from "./public/PrivacyPage"
@@ -29,6 +31,26 @@ import { TermsPage } from "./public/TermsPage"
 import { ServicesPage } from "./public/ServicesPage"
 
 type Me = { full_name: string; email: string; roles: string[]; is_superadmin?: boolean }
+
+function HomeExperience() {
+  const [isExiting, setIsExiting] = useState(false)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const exitTimer = window.setTimeout(() => setIsExiting(true), reducedMotion ? 250 : 1700)
+    const portalTimer = window.setTimeout(
+      () => navigate("/portal-entry", { replace: true }),
+      reducedMotion ? 300 : 2120,
+    )
+    return () => {
+      window.clearTimeout(exitTimer)
+      window.clearTimeout(portalTimer)
+    }
+  }, [navigate])
+
+  return <SplashPage isExiting={isExiting} />
+}
 
 function Login({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("")
@@ -314,19 +336,23 @@ export default function App() {
   useEffect(() => { void loadMe() }, [])
   const logout = () => { tokenStore.clear(); setMe(null) }
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center">Loading...</div>
+  if (loading && !["/", "/portal-entry", "/legal-official/login", "/register", "/signup"].includes(window.location.pathname)) {
+    return <div className="min-h-screen flex items-center justify-center">Loading...</div>
+  }
 
   return (
     <Router>
       <ThemeProvider>
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<HomeExperience />} />
+          <Route path="/portal-entry" element={<PortalWelcomePage />} />
+          <Route path="/legal-official/login" element={<FirmSignInPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/signup" element={<RegisterPage />} />
+          <Route path="/register" element={<FirmRegistrationPage />} />
+          <Route path="/signup" element={<FirmRegistrationPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/portals" element={<PortalSelectionPage />} />
           <Route path="/admin" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />

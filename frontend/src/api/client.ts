@@ -10,9 +10,14 @@ export const tokenStore = {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(options.headers as Record<string,string> || {}) }
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
+  const headers: Record<string, string> = {
+    ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
+    ...(options.headers as Record<string,string> || {}),
+  }
+  const hasExplicitAuthorization = Boolean(headers.Authorization)
   const token = tokenStore.get()
-  if (token) headers['Authorization'] = `Bearer ${token}`
+  if (token && !hasExplicitAuthorization) headers['Authorization'] = `Bearer ${token}`
   let res: Response
   try {
     res = await fetch(`${API_BASE}${path}`, { ...options, headers })
@@ -21,7 +26,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
     throw new Error('Unable to connect to the server. Please confirm the backend is running and try again.')
   }
 
-  if (res.status === 401 && retry && tokenStore.getRefresh()) {
+  if (res.status === 401 && retry && !hasExplicitAuthorization && tokenStore.getRefresh()) {
     const refreshed = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -44,9 +49,10 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
       const d = b?.detail
       if (typeof d === 'string') msg = d
       else if (Array.isArray(d)) msg = d.map((x: any) => x?.msg || x?.message || JSON.stringify(x)).join('; ')
+      else if (d && typeof d === 'object' && typeof d.message === 'string') msg = d.message
       else msg = b?.error?.message || msg
     } catch {}
-    if (res.status === 401) { tokenStore.clear(); if (window.location.pathname !== '/login') window.location.href = '/login' }
+    if (res.status === 401 && !hasExplicitAuthorization) { tokenStore.clear(); if (window.location.pathname !== '/login') window.location.href = '/login' }
     throw new Error(msg)
   }
   if (res.status === 204) return undefined as T

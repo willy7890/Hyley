@@ -1,0 +1,475 @@
+.hy-firm-signin {
+  position: relative;
+  display: flex;
+  min-height: 100vh;
+  min-height: 100svh;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 22px 28px 32px;
+  background: radial-gradient(ellipse at 50% 48%, #06271c 0%, #031d14 53%, #00160f 100%);
+  color: #f4f8f6;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  animation: hy-firm-signin-enter 420ms ease-out both;
+}
+
+.hy-firm-signin-orb {
+  position: absolute;
+  z-index: -1;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgba(0, 86, 61, 0.32);
+  pointer-events: none;
+}
+
+.hy-firm-signin-orb--top {
+  top: -155px;
+  left: -130px;
+  width: 410px;
+}
+
+.hy-firm-signin-orb--bottom {
+  right: -55px;
+  bottom: -105px;
+  width: 315px;
+  background: rgba(0, 76, 54, 0.31);
+}
+
+.hy-firm-signin-inner {
+  width: 100%;
+  max-width: 580px;
+}
+
+.hy-firm-signin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hy-firm-back {
+  display: grid;
+  width: 50px;
+  height: 50px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(8, 184, 137, 0.17);
+  color: #e5f0eb;
+  text-decoration: none;
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+
+.hy-firm-back:hover {
+  transform: translateX(-2px);
+  background: rgba(8, 184, 137, 0.28);
+}
+
+.hy-firm-auth-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid rgba(24, 109, 83, 0.54);
+  border-radius: 20px;
+  background: rgba(0, 24, 17, 0.42);
+}
+
+.hy-firm-auth-tabs a,
+.hy-firm-auth-tabs span {
+  display: inline-flex;
+  min-height: 41px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border-radius: 15px;
+  color: #c0ccc7;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.hy-firm-auth-tabs .is-active {
+  background: #0db98b;
+  color: #00291d;
+}
+
+.hy-firm-signin-main {
+  margin-top: 32px;
+}
+
+.hy-firm-signin-main h1 {
+  margin: 0;
+  color: #f6f9f7;
+  font-size: clamp(27px, 7.5vw, 32px);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+
+.hy-firm-signin-lead {
+  margin: 10px 0 28px;
+  color: #b8c7c1;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.hy-firm-form-card {
+  padding: 29px 29px 28px;
+  border: 1px solid rgba(8, 119, 87, 0.65);
+  border-radius: 33px;
+  background: rgba(3, 32, 23, 0.52);
+}
+
+.hy-firm-form {
+  display: grid;
+  gap: 22px;
+}
+
+.hy-firm-field {
+  display: grid;
+  gap: 10px;
+}
+
+.hy-firm-field label {
+  color: #08b889;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.hy-firm-input-wrap {
+  display: flex;
+  min-width: 0;
+  min-height: 66px;
+  align-items: center;
+  gap: 20px;
+  padding: 0 17px;
+  border: 1px solid rgba(130, 159, 147, 0.28);
+  border-radius: 17px;
+  background: rgba(0, 18, 13, 0.48);
+  color: #08b889;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.hy-firm-input-wrap:focus-within {
+  border-color: #08b889;
+  box-shadow: 0 0 0 3px rgba(8, 184, 137, 0.1);
+}
+
+.hy-firm-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f4f8f6;
+  font: inherit;
+  font-size: 16px;
+}
+
+.hy-firm-input-wrap input::placeholder {
+  color: #5d7068;
+  opacity: 1;
+}
+
+.hy-firm-password-toggle {
+  display: grid;
+  flex: 0 0 25px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #c2d0ca;
+  cursor: pointer;
+}
+
+.hy-firm-submit {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 9px;
+  padding: 0 25px;
+  border: 0;
+  border-radius: 19px;
+  background: #0db98b;
+  color: #00291d;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 750;
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+
+.hy-firm-submit:hover:not(:disabled) {
+  background: #19c99a;
+}
+
+.hy-firm-submit:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.hy-firm-submit:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.hy-firm-submit:focus-visible,
+.hy-firm-password-toggle:focus-visible,
+.hy-firm-back-to-signin:focus-visible,
+.hy-firm-auth-tabs a:focus-visible,
+.hy-firm-back:focus-visible {
+  outline: 2px solid #d2fff0;
+  outline-offset: 3px;
+}
+
+.hy-firm-error,
+.hy-firm-dev-code {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 120, 120, 0.45);
+  border-radius: 12px;
+  color: #ffc0bb;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.hy-firm-dev-code {
+  margin: 0;
+  border-color: rgba(8, 184, 137, 0.38);
+  color: #c9d8d1;
+}
+
+.hy-firm-dev-code strong {
+  color: #08b889;
+}
+
+.hy-firm-otp-digits {
+  display: grid;
+  width: min(100%, 350px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin: 4px auto 0;
+}
+
+.hy-firm-otp-digits input,
+.hy-firm-otp-digits span {
+  display: grid;
+  width: 100%;
+  height: 58px;
+  place-items: center;
+  padding: 0;
+  border: 2px solid #20c996;
+  border-radius: 16px;
+  outline: 0;
+  background: rgba(0, 18, 13, 0.42);
+  color: #f4f8f6;
+  font: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  text-align: center;
+  caret-color: #20c996;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.hy-firm-otp-digits input:focus {
+  background: rgba(8, 184, 137, 0.12);
+  box-shadow: 0 0 0 3px rgba(8, 184, 137, 0.16);
+}
+
+.hy-firm-resend {
+  color: #b8c7c1;
+  font-size: 14px;
+  text-align: center;
+}
+
+.hy-firm-resend button {
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: #20c996;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.hy-firm-resend button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.hy-firm-back-to-signin {
+  border: 0;
+  background: transparent;
+  color: #c3d0ca;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hy-firm-signin--verified {
+  align-items: center;
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+
+.hy-firm-verified-card {
+  position: relative;
+  width: min(100%, 430px);
+  margin: auto;
+  padding: 32px 28px 28px;
+  border: 2px solid #20c996;
+  border-radius: 34px;
+  background: rgba(3, 32, 23, 0.88);
+  box-shadow: 0 0 35px rgba(8, 184, 137, 0.11);
+  text-align: center;
+  animation: hy-firm-verified-enter 260ms ease-out both;
+}
+
+.hy-firm-verified-close {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  color: #c2d0ca;
+}
+
+.hy-firm-verified-icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  margin: 0 auto 15px;
+  border-radius: 50%;
+  background: rgba(8, 184, 137, 0.18);
+  color: #20c996;
+}
+
+.hy-firm-verified-card h1 {
+  margin: 0;
+  color: #f6f9f7;
+  font-size: 25px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.hy-firm-verified-card > p {
+  margin: 10px 0 25px;
+  color: #b8c7c1;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.hy-firm-otp-digits--confirmed {
+  margin-bottom: 28px;
+}
+
+.hy-firm-otp-digits--confirmed span {
+  height: 58px;
+}
+
+.hy-firm-verified-card .hy-firm-submit {
+  width: 100%;
+  justify-content: center;
+}
+
+.hy-firm-verified-card .hy-firm-submit:disabled {
+  background: #30cca0;
+  cursor: default;
+  opacity: 1;
+}
+
+@keyframes hy-firm-signin-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hy-firm-verified-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 380px) {
+  .hy-firm-signin {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+
+  .hy-firm-form-card {
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+
+  .hy-firm-auth-tabs a,
+  .hy-firm-auth-tabs span {
+    padding-right: 12px;
+    padding-left: 12px;
+    font-size: 13px;
+  }
+
+  .hy-firm-input-wrap {
+    gap: 14px;
+  }
+
+  .hy-firm-submit {
+    padding-right: 18px;
+    padding-left: 18px;
+    font-size: 14px;
+  }
+
+  .hy-firm-otp-digits {
+    gap: 5px;
+  }
+
+  .hy-firm-otp-digits input,
+  .hy-firm-otp-digits span {
+    height: 50px;
+    border-radius: 13px;
+    font-size: 21px;
+  }
+
+  .hy-firm-verified-card {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+}
+
+@media (max-height: 740px) {
+  .hy-firm-signin {
+    overflow-y: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hy-firm-signin {
+    animation-duration: 1ms;
+  }
+
+  .hy-firm-back,
+  .hy-firm-input-wrap,
+  .hy-firm-submit,
+  .hy-firm-otp-digits input,
+  .hy-firm-verified-card {
+    transition-duration: 1ms;
+  }
+}
