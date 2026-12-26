@@ -196,6 +196,48 @@ def test_non_super_admin_system_role_cannot_verify(client, db):
     assert listing.status_code == 200 and any(p["id"] == pid for p in listing.json())
 
 
+def test_pending_payment_visible_in_admin_list_and_finance_intact(client, db):
+    inst = _firm(db, "CRN-PAY-6")
+    _staff(db, "admin@firmexample.com", inst)
+    # COMPACT subscription so invoice creation is feature-enabled.
+    plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == "COMPACT").first()
+    now = datetime.now(timezone.utc)
+    db.add(InstitutionSubscription(institution_id=inst.id, plan_id=plan.id, status="Active", is_current=True,
+                                   current_period_start=now, current_period_end=now + timedelta(days=20)))
+    db.commit()
+    atok = _token(client, "admin@firmexample.com")
+    # Renewal request stays pending (plan unchanged) and must appear in admin lists.
+    pid = _initiate(client, atok)["payment_id"]
+    assert _submit(client, atok, pid, ref="TXN-VISIBLE-1").status_code == 200
+
+    officer = User(email="officer@hyleyexample.com", full_name="Officer",
+                   password_hash=get_password_hash("Password123!"), system_admin_role_code="FINANCIAL_ADMINISTRATOR")
+    db.add(officer)
+    db.commit()
+    stok = _token(client, "officer@hyleyexample.com")
+    listing = client.get("/api/v1/subscriptions/payments?status=Pending", headers=_h(stok))
+    assert listing.status_code == 200, listing.text
+    row = next(p for p in listing.json() if p["id"] == pid)
+    assert row["institution_name"] == "Firm" and row["plan"] == "COMPACT" and row["amount"] == 200000
+    assert row["display_status"] == "PENDING_VERIFICATION" and row["submitted_at"]
+
+    detail = client.get(f"/api/v1/subscriptions/payments/{pid}", headers=_h(stok))
+    assert detail.status_code == 200 and detail.json()["expected_amount"] == 200000
+
+    # Pagination slices the list.
+    page1 = client.get("/api/v1/subscriptions/payments?status=Pending&page=1&size=1", headers=_h(stok)).json()
+    page2 = client.get("/api/v1/subscriptions/payments?status=Pending&page=2&size=1", headers=_h(stok)).json()
+    assert len(page1) == 1 and page1[0]["id"] != (page2[0]["id"] if page2 else None) or len(page2) == 0
+
+    # Existing finance invoices/ledger still work alongside subscription payments.
+    inv = client.post("/api/v1/finance/invoices", json={"amount": 50000, "currency": "TZS", "description": "Retainer"}, headers=_h(atok))
+    assert inv.status_code == 201, inv.text
+    invoices = client.get("/api/v1/finance/invoices?size=100", headers=_h(atok))
+    assert invoices.status_code == 200 and any(i["id"] == inv.json()["id"] for i in invoices.json()["items"])
+    ledger = client.get("/api/v1/finance/ledger", headers=_h(stok))
+    assert ledger.status_code == 200 and isinstance(ledger.json(), list)
+
+
 def test_enterprise_manual_activation_after_quotation(client, db):
     inst = _firm(db, "CRN-PAY-5")
     _staff(db, "admin@firmexample.com", inst)
