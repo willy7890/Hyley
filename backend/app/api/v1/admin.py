@@ -90,6 +90,7 @@ def dashboard(db: Session = Depends(get_db), current: CurrentUser = Depends(requ
         "subscriptions": {
             "total": subscriptions_total,
             "by_status": subscriptions_breakdown,
+            "pending_subscription_payments": db.query(func.count(SubscriptionPayment.id)).filter(SubscriptionPayment.status == "Pending").scalar() or 0,
         },
         "revenue": revenue,
         "system_health": {

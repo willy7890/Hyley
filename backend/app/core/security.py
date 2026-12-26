@@ -169,7 +169,7 @@ def get_client_ip(request: Request) -> str:
     if forwarded_for:
         ip = forwarded_for.split(",")[0].strip()
     else:
-        ip = request.client.host
+        ip = request.client.host if request.client else "unknown"
 
     # Check for real IP header
     real_ip = request.headers.get("X-Real-IP")

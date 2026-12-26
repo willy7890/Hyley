@@ -68,3 +68,20 @@ FEATURE_ENTERPRISE_FEATURES = os.getenv("FEATURE_ENTERPRISE_FEATURES", "False").
 
 # Case access sharing (SRS 7.1)
 CASE_INVITE_EXPIRY_HOURS = int(os.getenv("CASE_INVITE_EXPIRY_HOURS", "72"))
+
+# Super Administrator identity: only the account whose verified email matches
+# SUPER_ADMIN_EMAIL (trimmed + lowercased) may use Super-Admin-only surfaces
+# such as subscription payment verification. Never hardcode an email here.
+def _clean_env(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = value.strip().strip("\"'")
+    return value or None
+
+
+SUPER_ADMIN_EMAIL = (
+    _clean_env(os.getenv("SUPER_ADMIN_EMAIL"))
+    or _clean_env(os.getenv("SYSTEM_ADMIN_EMAIL"))
+    or ""
+).lower()
+SYSTEM_ADMIN_EMAIL = SUPER_ADMIN_EMAIL  # backwards-compatible alias

@@ -12,7 +12,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from jose import JWTError
 
-from .config import SECRET_KEY, ALGORITHM
+from .config import SECRET_KEY, ALGORITHM, SUPER_ADMIN_EMAIL
 from .database import get_db
 from .permissions import has_permission
 from .security import decode_token
@@ -132,6 +132,25 @@ def require_system_permission(permission: str) -> Callable:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator role required")
         if not current.is_superadmin and not has_permission(current.role_codes, permission):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Permission denied: {permission}")
+        return current
+    return dependency
+
+
+def require_system_admin_account() -> Callable:
+    """Restrict a route to the single authorized Super Administrator account.
+
+    The authenticated user's verified email must match the server-configured
+    SUPER_ADMIN_EMAIL (trimmed + lowercased), and the account must actually
+    hold super-admin privileges. Fails closed when SUPER_ADMIN_EMAIL is unset.
+    Used for payment verification and other exclusive admin surfaces; regular
+    system-role permission checks remain available for lesser admin APIs.
+    """
+    def dependency(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        normalized = (current.email or "").strip().lower()
+        if not SUPER_ADMIN_EMAIL or normalized != SUPER_ADMIN_EMAIL:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator account required")
+        if not current.is_superadmin and "SUPER_ADMIN" not in (current.role_codes or []) and "SYSTEM_ADMINISTRATOR" not in (current.role_codes or []):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator account required")
         return current
     return dependency
 

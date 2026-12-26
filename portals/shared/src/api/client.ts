@@ -78,15 +78,27 @@ export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
-  upload: async <T>(path: string, file: File, extra: Record<string, string> = {}) => {
+  upload: async <T>(path: string, file: File | null, extra: Record<string, string> = {}) => {
     const form = new FormData()
-    form.append("file", file)
+    if (file) form.append("file", file)
     Object.entries(extra).forEach(([key, value]) => form.append(key, value))
     const headers: Record<string, string> = {}
     const token = tokenStore.get()
     if (token) headers["Authorization"] = `Bearer ${token}`
     const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: form })
-    if (!response.ok) throw new ApiError(response.status, "Upload failed")
+    if (!response.ok) {
+      let message = `Upload failed (${response.status})`
+      let details: unknown
+      try {
+        const body = await response.json()
+        const detail = body?.detail
+        if (typeof detail === 'string') message = detail
+        else if (detail && typeof detail === 'object' && detail.message) message = detail.message
+        else if (Array.isArray(detail)) message = detail.map((d: any) => d?.msg || d?.message || JSON.stringify(d)).join('; ')
+        details = body
+      } catch { /* non-JSON error */ }
+      throw new ApiError(response.status, String(message), details)
+    }
     return response.json() as Promise<T>
   },
 }

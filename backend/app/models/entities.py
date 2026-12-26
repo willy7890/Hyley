@@ -454,6 +454,7 @@ class SubscriptionPlan(Base):
     name = Column(String(100), nullable=False)
     description = Column(String, nullable=True)
     price_monthly = Column(Numeric(12, 2), nullable=False, default=0)
+    currency = Column(String(10), nullable=False, default="TZS")
     features = Column(JSON, nullable=False, default=dict)
     limits = Column(JSON, nullable=False, default=dict)
     is_active = Column(Boolean, default=True, nullable=False)
@@ -484,10 +485,21 @@ class SubscriptionPayment(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     subscription_id = Column(UUID(as_uuid=True), ForeignKey("institution_subscriptions.id", ondelete="CASCADE"), nullable=False, index=True)
     amount = Column(Numeric(12, 2), nullable=False)
+    currency = Column(String(10), nullable=False, default="TZS")
     status = Column(String(20), nullable=False, default="Pending")
     method = Column(String(40), nullable=True)
     transaction_id = Column(String(255), unique=True, nullable=True, index=True)
+    claimed_amount = Column(Numeric(12, 2), nullable=True)
+    payment_date = Column(DateTime(timezone=True), nullable=True)
+    receipt_storage_key = Column(String(255), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    verified_by_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(String(1000), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    subscription = relationship("InstitutionSubscription")
+    verified_by = relationship("User")
 
 
 # --------------------------------------------------------------------------- #

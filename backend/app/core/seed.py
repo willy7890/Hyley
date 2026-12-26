@@ -11,16 +11,16 @@ from app.models.entities import Permission, Role, SubscriptionPlan
 # Other capability rows not supplied by SRS 9 are preserved as existing configuration and marked incomplete.
 PLAN_DEFS = [
     ("FREE", "Free", "For new institutions getting started.", 0, {
-        "storage_gb": 1, "legal_officers": 1, "clients": 1, "signatures_per_month": 5,
+        "storage_mb": 0, "legal_officers": 1, "clients": 1, "signatures_per_month": 5,
     }),
     ("COMPACT", "Compact", "For small practices.", 200000, {
-        "storage_gb": 10, "legal_officers": 10, "clients": 100, "signatures_per_month": 50,
+        "storage_mb": 100, "legal_officers": 10, "clients": 100, "signatures_per_month": 50,
     }),
     ("ULTIMATE", "Ultimate", "For growing firms.", 350000, {
-        "storage_gb": 100, "legal_officers": 50, "clients": 500, "signatures_per_month": 500,
+        "storage_mb": 1024, "legal_officers": 50, "clients": 500, "signatures_per_month": 500,
     }),
     ("ENTERPRISE", "Enterprise", "Custom limits and dedicated support.", -1, {
-        "storage_gb": 1000, "legal_officers": -1, "clients": None, "signatures_per_month": -1,
+        "storage_mb": None, "legal_officers": -1, "clients": None, "signatures_per_month": -1,
     }),
 ]
 
@@ -60,6 +60,7 @@ def seed_database(db: Session) -> None:
             # Apply supplied SRS 9 values without inventing missing capability rows.
             plan.price_monthly = price
             existing_limits = dict(plan.limits or {})
-            existing_limits.update({k: v for k, v in limits.items() if k in ("legal_officers", "clients")})
+            existing_limits.pop("storage_gb", None)
+            existing_limits.update(limits)
             plan.limits = existing_limits
     db.commit()

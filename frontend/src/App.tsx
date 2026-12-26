@@ -12,6 +12,7 @@ import Verification from "./pages/Verification"
 import Users from "./pages/Users"
 import Finance from "./pages/Finance"
 import Subscriptions from "./pages/Subscriptions"
+import Payments from "./pages/Payments"
 import Settings from "./pages/Settings"
 import Support from "./pages/Support"
 import Notifications from "./pages/Notifications"
@@ -19,7 +20,7 @@ import System from "./pages/System"
 import Sidebar from "./components/layout/Sidebar"
 import ThemeToggle from "./components/layout/ThemeToggle"
 
-type Me = { full_name: string; email: string; roles: string[] }
+type Me = { full_name: string; email: string; roles: string[]; is_superadmin?: boolean }
 
 function Login({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("")
@@ -283,6 +284,7 @@ function ProtectedAdmin({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <Route path="/users" element={<Users />} />
           <Route path="/finance" element={<Finance />} />
           <Route path="/subscriptions" element={<Subscriptions />} />
+          <Route path="/payments" element={<Payments />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/support" element={<Support />} />
           <Route path="/notifications" element={<Notifications />} />

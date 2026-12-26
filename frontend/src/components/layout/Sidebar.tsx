@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   { to: "/users", label: "Users", icon: Users, end: false },
   { to: "/finance", label: "Finance", icon: Wallet, end: false },
   { to: "/subscriptions", label: "Subscriptions", icon: CreditCard, end: false },
+  { to: "/payments", label: "Payments", icon: Wallet, end: false },
   { to: "/support", label: "Support", icon: LifeBuoy, end: false },
   { to: "/settings", label: "Settings", icon: Settings, end: false },
 ]
