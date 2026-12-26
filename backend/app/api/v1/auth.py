@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, DEBUG, ENVIRONMENT
 from app.core.database import get_db
-from app.core.deps import CurrentUser, get_current_user, sha256, write_audit
+from app.core.deps import CurrentUser, _load_principal, get_current_user, sha256, write_audit
 from app.core.security import (
     LoginRateLimiter,
     OTPRateLimiter,
@@ -110,6 +110,16 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account inactive")
+    # Accounts with no active workspace membership (e.g. an institution
+    # registration still pending verification, whose staff row stays inactive
+    # until approval) cannot sign in yet. Fail clearly with 403 instead of
+    # issuing tokens that every workspace then rejects with the same 403.
+    _roles, _, _, _ = _load_principal(db, user)
+    if not _roles:
+        raise HTTPException(status_code=403, detail={
+            "code": "ACCOUNT_PENDING_VERIFICATION",
+            "message": "Your institution registration is pending verification. Your administrator account activates once the institution is approved — please sign in again after approval.",
+        })
 
     # SRS 11.1: Staff/Admin MFA (credentials + OTP). Clients use CRN+OTP/PIN flow.
     if _mfa_required_for_user(user):
@@ -204,7 +214,10 @@ def _verify_otp(db: Session, destination: str, code: str, purpose: str) -> None:
         OtpCode.purpose == purpose,
         OtpCode.consumed_at.is_(None),
     ).order_by(OtpCode.created_at.desc()).first()
-    if not otp or otp.expires_at < datetime.now(timezone.utc) or otp.attempts >= 5:
+    otp_expires = otp.expires_at if otp else None
+    if otp_expires is not None and otp_expires.tzinfo is None:
+        otp_expires = otp_expires.replace(tzinfo=timezone.utc)
+    if not otp or otp_expires < datetime.now(timezone.utc) or otp.attempts >= 5:
         raise HTTPException(status_code=400, detail="Invalid or expired OTP")
     if sha256(code) != otp.code_hash:
         otp.attempts += 1
@@ -291,6 +304,7 @@ def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get
     session = db.query(Session).filter(
         Session.refresh_token_hash == sha256(payload.refresh_token),
         Session.revoked_at.is_(None),
+        Session.rotated_at.is_(None),
     ).first()
     if not session:
         raise HTTPException(status_code=401, detail="Refresh token revoked")
@@ -298,8 +312,12 @@ def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Account inactive")
 
-    # Rotation: revoke old session and issue a brand-new one.
-    session.revoked_at = datetime.now(timezone.utc)
+    # Rotation: consume this refresh token (single-use) and issue a brand-new
+    # session. Deliberately NOT revoked_at: the previous access token remains
+    # valid until its own short expiry, so concurrent tabs/requests holding it
+    # are not instantly rejected mid-flight when another caller rotates.
+    # Logout and revoke-all still set revoked_at and kill access immediately.
+    session.rotated_at = datetime.now(timezone.utc)
     db.commit()
     return _issue_tokens(db, user, session.platform, request)
 
@@ -338,6 +356,7 @@ def list_sessions(db: Session = Depends(get_db), current: CurrentUser = Depends(
         "created_at": s.created_at,
         "expires_at": s.expires_at,
         "revoked_at": s.revoked_at,
+        "rotated_at": s.rotated_at,
         "current": s.access_jti == current.jti,
     } for s in rows]
 

@@ -16,7 +16,7 @@ from app.core.deps import (
     institution_scope, require_approved_institution, require_permission, write_audit,
 )
 from app.core.security import get_password_hash
-from app.api.v1.finance import enforce_limit
+from app.api.v1.finance import enforce_limit, enforce_subscription_writable
 from app.models.entities import Case, CaseAccessInvitation, CaseAssignment, CaseClient, CaseLog, CasePublicAccess, CaseViewPreference, Client, Institution, Notification, Staff, User, StaffCaseCategory
 from app.schemas import (
     AssignmentCreate,
@@ -113,6 +113,8 @@ def create_case(
     if not institution_id:
         raise HTTPException(status_code=400, detail="No institution context")
     require_approved_institution(db, current)
+    # Read-only mode after subscription grace expiry blocks new records.
+    enforce_subscription_writable(db, institution_id)
     if payload.client_id:
         client = db.query(Client).filter(Client.id == payload.client_id).first()
         if not client or client.institution_id != institution_id:

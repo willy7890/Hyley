@@ -1,0 +1,19 @@
+{
+  "name": "hyley",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "portals/client",
+    "portals/legal-official",
+    "portals/shared",
+    "portals/admin"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=frontend",
+    "dev:admin": "npm run dev --workspace=portals/admin",
+    "build": "npm run build:web",
+    "build:web": "npm run build --workspace=portals/admin && npm run build --workspace=frontend && node scripts/assemble-web.mjs",
+    "build:main": "npm run build --workspace=frontend",
+    "build:admin": "npm run build --workspace=portals/admin"
+  }
+}

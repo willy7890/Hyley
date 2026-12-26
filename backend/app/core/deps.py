@@ -100,7 +100,13 @@ async def get_current_user(
 
     roles, institution_ids, client_id, staff_profiles = _load_principal(db, user)
     if not roles:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No role assigned")
+        # Authenticated, but no active workspace membership (e.g. institution
+        # registration still pending verification — staff rows stay inactive
+        # until approval). 403, not 401: the session itself is valid.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={
+            "code": "NO_ROLE_ASSIGNED",
+            "message": "Your account is not yet active in any workspace. If you registered an institution, it is pending verification and activates on approval.",
+        })
 
     return CurrentUser(
         id=user.id,
@@ -114,6 +120,26 @@ async def get_current_user(
         platform=payload.get("platform", session.platform),
         jti=jti,
     )
+
+
+def require_system_admin_account() -> Callable:
+    """Restrict a route to the single authorized System Administrator account.
+
+    Used for protected administrative surfaces (e.g. /api/v1/admin). Any other
+    authenticated account (even one with SUPER_ADMIN role codes) is rejected.
+    Authorization is based on the authenticated DB-backed account identity,
+    active status (enforced by get_current_user), and the configured exclusive
+    administrator email. Email comparison is normalized case-insensitively.
+    """
+    def dependency(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        normalized = (current.email or "").strip().lower()
+        if not SUPER_ADMIN_EMAIL or normalized != SUPER_ADMIN_EMAIL:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator account required")
+        # Defense in depth: ensure this identity is actually a system admin account.
+        if not current.is_superadmin and "SUPER_ADMIN" not in (current.role_codes or []) and "SYSTEM_ADMINISTRATOR" not in (current.role_codes or []):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="System administrator account required")
+        return current
+    return dependency
 
 
 def require_permission(permission: str) -> Callable:

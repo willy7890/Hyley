@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import sys
 from datetime import datetime
 from fastapi import FastAPI, Request
@@ -39,33 +40,34 @@ app = FastAPI(
 app.middleware("http")(security_headers_middleware)
 
 # CORS configuration
-if ENVIRONMENT == "development":
-    ALLOWED_ORIGINS = [
-        "http://localhost:3000", "http://127.0.0.1:3000",  # Admin web
-        "http://localhost:3001", "http://127.0.0.1:3001",  # Legal official web
-        "http://localhost:3002", "http://127.0.0.1:3002",  # Client web
-        "http://localhost:3003", "http://127.0.0.1:3003",  # User platform (legal + client workspaces)
-        "http://localhost:3005", "http://127.0.0.1:3005",  # Consolidated main app
-        "http://localhost:5173", "http://127.0.0.1:5173",  # Vite default
-    ]
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-else:
-    # Production CORS - restricted origins
-    ALLOWED_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "").split(",") if o]
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
-        expose_headers=["X-Request-ID"],
-    )
+# Local development origins are always allowed so the dev servers keep working,
+# and the deployed Hyley frontend (Vercel) is allowed via CORS_ORIGINS or the
+# origin regex. This stays correct whether the API runs in development or
+# production mode.
+DEV_ORIGINS = [
+    "http://localhost:3000", "http://127.0.0.1:3000",  # Admin web
+    "http://localhost:3001", "http://127.0.0.1:3001",  # Legal official web
+    "http://localhost:3002", "http://127.0.0.1:3002",  # Client web
+    "http://localhost:3003", "http://127.0.0.1:3003",  # User platform (legal + client workspaces)
+    "http://localhost:3005", "http://127.0.0.1:3005",  # Consolidated main app
+    "http://localhost:5173", "http://127.0.0.1:5173",  # Vite default
+]
+ENV_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+ALLOWED_ORIGINS = list(dict.fromkeys(
+    (DEV_ORIGINS if ENVIRONMENT == "development" else []) + ENV_ORIGINS
+    + ["https://hyley.vercel.app"]  # deployed main frontend
+))
+# Covers Vercel preview deployments too (https://hyley-<preview>.vercel.app).
+CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX", r"https://hyley(-[a-z0-9-]+)?\.vercel\.app")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
+)
 
 
 def _cors_fallback_headers(request: Request) -> dict:
@@ -76,7 +78,7 @@ def _cors_fallback_headers(request: Request) -> dict:
     headers the browser reports a CORS error instead of the real failure.
     """
     origin = request.headers.get("origin")
-    if origin and origin in ALLOWED_ORIGINS:
+    if origin and (origin in ALLOWED_ORIGINS or (CORS_ORIGIN_REGEX and re.fullmatch(CORS_ORIGIN_REGEX, origin))):
         return {
             "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Credentials": "true",
@@ -86,9 +88,14 @@ def _cors_fallback_headers(request: Request) -> dict:
 
 # Trusted host middleware
 if ENVIRONMENT == "production":
+    allowed_hosts = [
+        h.strip() for h in os.getenv(
+            "ALLOWED_HOSTS", ".courtplatform.com,.api.courtplatform.com,hyley.onrender.com"
+        ).split(",") if h.strip()
+    ]
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=[".courtplatform.com", ".api.courtplatform.com"],
+        allowed_hosts=allowed_hosts,
     )
 
 
@@ -128,7 +135,9 @@ async def generic_exception_handler(request: Request, exc: Exception):
             "error": {
                 "code": "ERR_0007",
                 "message": "Internal server error",
-                "details": {"exception": str(exc)} if DEBUG else {},
+                # Never leak exception details to clients (even with DEBUG on);
+                # the full traceback is logged server-side above.
+                "details": {},
                 "timestamp": datetime.utcnow().isoformat(),
                 "path": request.url.path,
             }
@@ -199,7 +208,11 @@ def initialize_database() -> None:
         return
 
     from .core.database import SessionLocal
-    from .core.seed import seed_database
+    from .core.seed import seed_database, bootstrap_system_admin
+
+    logger.info("Applying database migrations...")
+    _run_database_migrations()
+    logger.info("Database migrations applied")
 
     logger.info("Applying database migrations...")
     _run_database_migrations()
@@ -209,8 +222,10 @@ def initialize_database() -> None:
     try:
         seed_database(db)
         logger.info("Reference data seeded (roles, permissions, plans)")
+        bootstrap_system_admin(db)
+        logger.info("System administrator bootstrap check completed")
     except Exception:
-        logger.exception("Reference data seeding failed")
+        logger.exception("Reference data seeding/bootstrap failed")
         db.rollback()
         raise
     finally:

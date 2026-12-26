@@ -58,10 +58,36 @@ def _mask_nin(nin: str) -> str:
     return f"{'*' * (len(cleaned) - 4)}{cleaned[-4:]}"
 
 
+def _registration_conflict(code: str, field: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": code, "field": field, "message": message})
+
+
 @router.post("/register", response_model=InstitutionOut, status_code=status.HTTP_201_CREATED)
 def register_institution(payload: InstitutionCreate, request: Request, db: Session = Depends(get_db)):
-    if db.query(Institution).filter(Institution.crn == payload.crn).first():
-        raise HTTPException(status_code=409, detail="CRN already registered")
+    from sqlalchemy import func as _func
+    # Field-specific duplicate checks before creating anything (case-insensitive
+    # for CRN/email so near-duplicates cannot slip past the unique constraints).
+    crn_clean = payload.crn.strip()
+    if db.query(Institution).filter(_func.lower(Institution.crn) == crn_clean.lower()).first():
+        raise _registration_conflict(
+            "CRN_ALREADY_REGISTERED", "crn",
+            "An institution with this CRN / registration number is already registered. "
+            "If this is your institution, sign in with the administrator account you created — it activates once approved.",
+        )
+    admin_email = payload.applicant_email or payload.email or f"admin-{crn_clean.lower()}@court.local"
+    if db.query(User).filter(_func.lower(User.email) == str(admin_email).strip().lower()).first():
+        raise _registration_conflict(
+            "ADMIN_EMAIL_ALREADY_REGISTERED", "applicant_email",
+            "An account with this administrator email is already registered. Sign in with that account or use a different email.",
+        )
+    admin_phone = payload.applicant_phone or payload.phone
+    if admin_phone and db.query(User).filter(User.phone == admin_phone.strip()).first():
+        raise _registration_conflict(
+            "PHONE_ALREADY_REGISTERED", "applicant_phone",
+            "An account with this phone number is already registered. Sign in or use a different phone number.",
+        )
+    if not payload.admin_password:
+        raise HTTPException(status_code=422, detail="admin_password is required for legal official registration")
     # Never log or persist raw NIN beyond hashed/masked derivation.
     nin_hash = _hash_nin(payload.applicant_nin) if payload.applicant_nin else None
     nin_masked = _mask_nin(payload.applicant_nin) if payload.applicant_nin else None
@@ -85,11 +111,6 @@ def register_institution(payload: InstitutionCreate, request: Request, db: Sessi
     # Account is created but staff membership is inactive until approval.
     role = db.query(Role).filter(Role.code == "INSTITUTION_ADMIN").first()
     if role:
-        admin_email = payload.applicant_email or payload.email or f"admin-{payload.crn.lower()}@court.local"
-        if db.query(User).filter(User.email == admin_email).first():
-            raise HTTPException(status_code=409, detail="Administrator email already registered")
-        if not payload.admin_password:
-            raise HTTPException(status_code=422, detail="admin_password is required for legal official registration")
         admin_user = User(
             email=str(admin_email),
             password_hash=get_password_hash(payload.admin_password),
@@ -169,6 +190,12 @@ def update_institution(
         if field == "status" and value not in VALID_STATUSES:
             raise HTTPException(status_code=422, detail="Invalid institution status")
         setattr(institution, field, value)
+    # Keep status/membership consistent with the verification-review path:
+    # an Approved institution must not leave its staff inactive (that strands
+    # the institution admin with no active role and a 403 on every login).
+    if institution.status == "Approved":
+        for staff in db.query(Staff).filter(Staff.institution_id == institution.id).all():
+            staff.is_active = True
     write_audit(db, current, "INSTITUTION_UPDATED", request, "institution", institution_id)
     db.commit()
     db.refresh(institution)

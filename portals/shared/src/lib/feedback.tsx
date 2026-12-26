@@ -20,10 +20,10 @@ const ICONS = {
 } as const
 
 const styles: Record<NoticeType, { wrap: string; icon: string; title: string }> = {
-  success: { wrap: 'border-emerald-200 bg-emerald-50 text-emerald-800', icon: 'text-emerald-600', title: 'text-emerald-900' },
-  error: { wrap: 'border-red-200 bg-red-50 text-red-800', icon: 'text-red-600', title: 'text-red-900' },
-  warning: { wrap: 'border-amber-200 bg-amber-50 text-amber-800', icon: 'text-amber-600', title: 'text-amber-900' },
-  info: { wrap: 'border-sky-200 bg-sky-50 text-sky-800', icon: 'text-sky-600', title: 'text-sky-900' },
+  success: { wrap: 'notice notice--success', icon: 'notice-icon--success', title: 'text-[var(--text-main)]' },
+  error: { wrap: 'notice notice--error', icon: 'notice-icon--error', title: 'text-[var(--text-main)]' },
+  warning: { wrap: 'notice notice--warning', icon: 'notice-icon--warning', title: 'text-[var(--text-main)]' },
+  info: { wrap: 'notice notice--info', icon: 'notice-icon--info', title: 'text-[var(--text-main)]' },
 }
 
 export function Notice({
@@ -44,7 +44,7 @@ export function Notice({
   const s = styles[type]
   return (
     <div role={type === 'error' ? 'alert' : 'status'} aria-live={type === 'error' ? 'assertive' : 'polite'}
-      className={`rounded-xl border px-4 py-3 flex items-start gap-3 ${s.wrap} transition-all duration-200`}>
+      className={`${s.wrap} transition-all duration-200`}>
       <Icon path={ICONS[type]} className={s.icon} />
       <div className="min-w-0 flex-1">
         {title && <div className={`text-sm font-semibold ${s.title}`}>{title}</div>}
@@ -91,8 +91,8 @@ export function useFeedback(initialMessage = 'Working...') {
 
   const NoticeBox: ReactNode = state.kind === 'idle' ? null : state.kind === 'loading' ? (
     <Notice type="info" title={state.message} dismissible={false}>
-      <div className="mt-2 h-1 w-full bg-sky-100 rounded-full overflow-hidden" role="progressbar" aria-label={state.message}>
-        <div className="h-full w-1/3 bg-sky-500 rounded-full animate-pulse" />
+      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--muted)]" role="progressbar" aria-label={state.message}>
+        <div className="h-full w-1/3 animate-pulse rounded-full bg-[var(--info)]" />
       </div>
     </Notice>
   ) : state.kind === 'success' ? (
@@ -119,10 +119,19 @@ export function friendlyError(err: any, fallback = 'Something went wrong. Please
   if (!msg || msg === 'Failed to fetch' || status === 0)
     return 'Unable to connect to the server. Please check your internet connection and try again.'
   if (status === 401 || /invalid.*(password|credential|otp|code)/i.test(msg)) return 'Invalid credentials. Please check your details and try again.'
-  if (status === 409 || /already exists|duplicate/i.test(msg)) return 'An account with these details already exists.'
+  const code = String((err?.details as any)?.detail?.code || (err?.details as any)?.code || '')
+  if (code === 'ACCOUNT_PENDING_VERIFICATION' || code === 'NO_ROLE_ASSIGNED' || /pending verification|not yet active/i.test(msg)) {
+    return 'Your institution registration is pending verification. Your administrator account activates once the institution is approved — please sign in again after approval.'
+  }
+  if (status === 409 || /already exists|duplicate|already registered/i.test(msg)) {
+    if (/crn/i.test(msg)) return 'This institution CRN is already registered. If this is your institution, sign in with the administrator account you created instead of registering again.'
+    if (/phone/i.test(msg)) return 'An account with this phone number is already registered. Sign in or use a different phone number.'
+    if (/email/i.test(msg)) return 'This administrator email is already registered. Sign in or use a different email.'
+    return 'An account with these details already exists.'
+  }
   if (status === 429 || /rate|too many/i.test(msg)) return 'Too many attempts. Please wait a moment and try again.'
+  if (status === 423 || /inactiv|suspend|disabled|deactivat/i.test(msg)) return 'Your account is currently disabled or suspended. Please contact support.'
   if (status === 403) return 'Your account is not authorized to perform this action.'
-  if (status === 423 || /suspend|disabled|deactivat/i.test(msg)) return 'Your account is currently disabled or suspended. Please contact support.'
   if (/approv|pending/i.test(msg)) return 'Your account is awaiting approval.'
   if (/expired/i.test(msg)) return 'This code has expired. Please request a new one.'
   if (/verification|verify/i.test(msg)) return 'Verification failed. Please check the code and try again.'

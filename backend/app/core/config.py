@@ -69,19 +69,45 @@ FEATURE_ENTERPRISE_FEATURES = os.getenv("FEATURE_ENTERPRISE_FEATURES", "False").
 # Case access sharing (SRS 7.1)
 CASE_INVITE_EXPIRY_HOURS = int(os.getenv("CASE_INVITE_EXPIRY_HOURS", "72"))
 
+# LiveKit (video meetings). LIVEKIT_API_SECRET is server-only: never expose it
+# to the frontend. It is used solely to mint short-lived participant tokens.
 # Super Administrator identity: only the account whose verified email matches
 # SUPER_ADMIN_EMAIL (trimmed + lowercased) may use Super-Admin-only surfaces
 # such as subscription payment verification. Never hardcode an email here.
 def _clean_env(value: str | None) -> str | None:
+    """Strip whitespace/surrounding quotes pasted in from hosting dashboards."""
     if value is None:
         return None
     value = value.strip().strip("\"'")
     return value or None
 
 
+LIVEKIT_URL = _clean_env(os.getenv("LIVEKIT_URL"))
+if LIVEKIT_URL:
+    LIVEKIT_URL = LIVEKIT_URL.rstrip("/")
+    # Dashboard values are sometimes pasted as https:// — LiveKit needs wss://.
+    if LIVEKIT_URL.startswith("https://"):
+        LIVEKIT_URL = "wss://" + LIVEKIT_URL[len("https://"):]
+    elif LIVEKIT_URL.startswith("http://"):
+        LIVEKIT_URL = "ws://" + LIVEKIT_URL[len("http://"):]
+LIVEKIT_API_KEY = _clean_env(os.getenv("LIVEKIT_API_KEY"))
+LIVEKIT_API_SECRET = _clean_env(os.getenv("LIVEKIT_API_SECRET"))
+# Upper bound for a participant token lifetime, in seconds (default 2h, max 12h).
+LIVEKIT_TOKEN_MAX_TTL_SECONDS = int(os.getenv("LIVEKIT_TOKEN_MAX_TTL_SECONDS", "7200"))
+
+# Super Administrator identity (authorized provisioning only).
+# The single account whose verified email matches SUPER_ADMIN_EMAIL receives
+# SUPER_ADMIN privileges. Never hardcode an email here; normalize trim+lowercase.
+# Legacy env names (SYSTEM_ADMIN_EMAIL / BOOTSTRAP_ADMIN_EMAIL) are accepted as
+# fallbacks for existing deployments. When none is configured, no account is
+# recognized as Super Admin (fail closed) and bootstrap provisioning is skipped.
 SUPER_ADMIN_EMAIL = (
     _clean_env(os.getenv("SUPER_ADMIN_EMAIL"))
     or _clean_env(os.getenv("SYSTEM_ADMIN_EMAIL"))
+    or _clean_env(os.getenv("BOOTSTRAP_ADMIN_EMAIL"))
     or ""
 ).lower()
 SYSTEM_ADMIN_EMAIL = SUPER_ADMIN_EMAIL  # backwards-compatible alias
+BOOTSTRAP_ADMIN_EMAIL = (_clean_env(os.getenv("BOOTSTRAP_ADMIN_EMAIL")) or SUPER_ADMIN_EMAIL or "").lower()
+BOOTSTRAP_ADMIN_PASSWORD = os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or None
+BOOTSTRAP_ADMIN_FULL_NAME = (os.getenv("BOOTSTRAP_ADMIN_FULL_NAME") or "System Administrator").strip()

@@ -7,6 +7,7 @@ import { Button, Input } from '../components/ui'
 export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void> }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const fb = useFeedback('Signing you in...')
 
@@ -40,11 +41,11 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
 
   return (
     <div className="min-h-screen bg-[var(--background)] grid lg:grid-cols-2">
-      <section className="hidden lg:flex relative overflow-hidden border-r border-[var(--border)] bg-[linear-gradient(160deg,#F7FAF7_0%,#EDF5EE_55%,#F6F8F6_100%)] p-12 xl:p-16 flex-col justify-between">
+      <section className="hidden lg:flex relative overflow-hidden border-r border-[var(--border)] bg-[linear-gradient(160deg,var(--card)_0%,var(--background)_55%,var(--muted)_100%)] p-12 xl:p-16 flex-col justify-between">
         <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full border border-[var(--border)]" />
         <div className="absolute bottom-16 left-10 w-44 h-44 rounded-full border border-[var(--border)]" />
         <div className="relative flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm"><Scale size={22} /></div>
+          <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shadow-sm"><Scale size={22} /></div>
           <div>
             <div className="text-xl font-bold tracking-tight text-[var(--text-main)]">Hyley</div>
             <div className="text-xs tracking-[0.18em] uppercase text-[var(--text-secondary)]">Legal Official Portal</div>
@@ -52,7 +53,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         </div>
 
         <div className="relative max-w-xl">
-          <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-white/80 px-4 py-1.5 text-xs font-semibold text-[var(--primary)] mb-6">
+          <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/80 px-4 py-1.5 text-xs font-semibold text-[var(--primary)] mb-6">
             <ShieldCheck size={14} /> Secure institutional workspace
           </p>
           <h1 className="text-4xl xl:text-5xl font-bold leading-[1.1] tracking-tight text-[var(--text-main)]">
@@ -67,7 +68,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
               { icon: <FileText size={16} />, text: 'Organized records, documents, and workflows' },
               { icon: <Lock size={16} />, text: 'Role-based access with secure audit trails' },
             ].map((item) => (
-              <div key={item.text} className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-white/70 px-4 py-3">
+              <div key={item.text} className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)]/70 px-4 py-3">
                 <div className="w-8 h-8 rounded-lg bg-[var(--green-tint)] text-[var(--primary)] flex items-center justify-center shrink-0">{item.icon}</div>
                 <span className="text-sm text-[var(--text-secondary)]">{item.text}</span>
               </div>
@@ -104,7 +105,10 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
               </div>
               <div>
                 <label className="form-label" htmlFor="login-password">Password</label>
-                <Input id="login-password" type="password" autoComplete="current-password" value={password} onChange={set('password')} placeholder="Enter your password" aria-invalid={!!fieldErrors.password} required />
+                <div className="relative">
+                  <Input id="login-password" type={showPw ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={set('password')} placeholder="Enter your password" aria-invalid={!!fieldErrors.password} required />
+                  <button type="button" onClick={() => setShowPw(v=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--primary)]">{showPw ? 'Hide' : 'Show'}</button>
+                </div>
                 {err('password')}
               </div>
               <Button type="submit" disabled={fb.submitting} className="w-full justify-center">

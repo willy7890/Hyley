@@ -52,11 +52,11 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
 
   return (
     <div className="min-h-screen bg-[var(--background)] grid lg:grid-cols-2">
-      <section className="hidden lg:flex relative overflow-hidden border-r border-[var(--border)] bg-[linear-gradient(160deg,#F7FAF7_0%,#EDF5EE_55%,#F6F8F6_100%)] p-12 xl:p-16 flex-col justify-between">
+      <section className="hidden lg:flex relative overflow-hidden border-r border-[var(--border)] bg-[linear-gradient(160deg,var(--card)_0%,var(--background)_55%,var(--muted)_100%)] p-12 xl:p-16 flex-col justify-between">
         <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full border border-[var(--border)]" />
         <div className="absolute top-24 right-10 w-40 h-40 rounded-full border border-[var(--border)]" />
         <div className="relative flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm"><Scale size={22} /></div>
+          <div className="w-12 h-12 rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shadow-sm"><Scale size={22} /></div>
           <div>
             <div className="text-xl font-bold tracking-tight text-[var(--text-main)]">Hyley</div>
             <div className="text-xs tracking-[0.18em] uppercase text-[var(--text-secondary)]">Client Portal</div>
@@ -64,7 +64,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
         </div>
 
         <div className="relative max-w-xl">
-          <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-white/80 px-4 py-1.5 text-xs font-semibold text-[var(--primary)] mb-6">
+          <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/80 px-4 py-1.5 text-xs font-semibold text-[var(--primary)] mb-6">
             <ShieldCheck size={14} /> Secure client access
           </p>
           <h1 className="text-4xl xl:text-5xl font-bold leading-[1.1] tracking-tight text-[var(--text-main)]">
@@ -75,7 +75,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
           </p>
           <div className="mt-10 grid grid-cols-3 gap-5 max-w-lg">
             {[{icon:<BadgeCheck size={16}/>,t:'Secure',d:'Protected access'},{icon:<Clock size={16}/>,t:'Transparent',d:'Real-time updates'},{icon:<ShieldCheck size={16}/>,t:'Confidential',d:'Private records'}].map(i=>(
-              <div key={i.t} className="rounded-xl border border-[var(--border)] bg-white/70 p-4">
+              <div key={i.t} className="rounded-xl border border-[var(--border)] bg-[var(--card)]/70 p-4">
                 <div className="w-8 h-8 rounded-lg bg-[var(--green-tint)] text-[var(--primary)] flex items-center justify-center mb-3">{i.icon}</div>
                 <div className="text-sm font-semibold text-[var(--text-main)]">{i.t}</div>
                 <div className="text-xs text-[var(--text-secondary)] mt-1">{i.d}</div>

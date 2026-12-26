@@ -1,51 +1,92 @@
 # Deployment Architecture
 
-## Target (2 frontend deployments)
+## Single Vercel deployment
 
-### 1) Main Application (single Vercel project)
-One Vercel project deploys the consolidated Vite app in `portals/main`.
+One Vercel project deploys the whole Hyley web surface from the repository root:
 
-**Public domain (example):** `app.example.com`
+**Public domain:** `hyley.vercel.app`
 
-**Routes (same domain):**
-- `/user-platform` — User Platform (landing, registration, sign-in, embedded workspaces)
-- `/legal-official` — Legal Official Portal
-- `/client` — Client Portal
-- `/` — redirects to `/user-platform`
+| Route | Application |
+|---|---|
+| `/` | Main Hyley application (landing, registration, sign-in) |
+| `/login`, `/register`, `/forgot-password` | Main application auth pages |
+| `/client/*` | Client Portal (role-guarded) |
+| `/legal-official/*` | Legal Official Portal (role-guarded) |
+| `/admin`, `/admin/*` | System Administrator Portal (admin-only) |
+| `/dashboard` | Workspace dispatcher |
 
-This consolidates:
-- `portals/client`
-- `portals/legal-official`
-- `portals/user-platform`
+Both applications are SPA builds; `vercel.json` rewrites deep links to their
+respective `index.html` so refreshing any route never returns a Vercel 404.
 
-Shared code remains in `portals/shared` and is bundled by the main app.
+## Build pipeline
 
-### 2) Admin Application (separate Vercel project)
-System Administrator portal remains independent.
+`npm run build:web` (used by Vercel) performs:
 
-**Source:** `frontend/`  
-**Public domain (example):** `admin.example.com`  
-**Vercel project:** separate project, separate build, separate env vars.
+1. `npm run build --workspace=portals/admin` — builds the System Administrator
+   portal with Vite `base=/admin/`, so its assets resolve from
+   `/admin/assets/...`.
+2. `npm run build --workspace=frontend` — builds the main application into
+   `frontend/dist`.
+3. `node scripts/assemble-web.mjs` — copies the admin build into
+   `frontend/dist/admin`.
 
-Admin is NOT merged into the main app and not exposed by main-app routes.
+The deployment output directory is `frontend/dist`:
+
+```
+frontend/dist/
+├── index.html          # main application
+├── assets/             # main application assets
+├── images/
+└── admin/
+    ├── index.html      # System Administrator portal
+    ├── assets/         # admin assets (served from /admin/assets)
+    └── images/
+```
 
 ## Routing / SPA behavior
-- `portals/main/vercel.json` rewrites all paths to `/index.html` (SPA fallback).
-- `frontend/vercel.json` rewrites all paths to `/index.html`.
-- Main app dispatches by pathname and mounts the selected portal with its own React Router `basename` (`/client`, `/legal-official`, `/user-platform`), preserving deep links/refresh.
+
+`vercel.json` rewrites (filesystem assets are always served first):
+
+```json
+{ "source": "/admin",       "destination": "/admin/index.html" },
+{ "source": "/admin/:path*", "destination": "/admin/index.html" },
+{ "source": "/(.*)",        "destination": "/index.html" }
+```
+
+This keeps `/admin`, `/admin/login`, `/admin/dashboard` and every admin
+subroute working on direct navigation and refresh, while all other routes fall
+back to the main application.
 
 ## Authentication / access control
-- All portals use the same backend API (`VITE_API_BASE_URL`, default `http://localhost:8000/api/v1`) and the same browser token storage keys (shared domain SSO behavior).
+
+- All portals use the same backend API (`VITE_API_BASE_URL`, default
+  `http://localhost:8000/api/v1`) and the same browser token storage keys
+  (`court_access_token` / `court_refresh_token`), giving same-origin SSO.
 - Frontend route guards:
-  - `/client` requires authenticated user with `CLIENT` role.
-  - `/legal-official` requires authenticated staff role (`INSTITUTION_ADMIN`, `MANAGING_PARTNER`, `ASSOCIATE_ADVOCATE`, `LEGAL_OFFICER`, `RECEPTIONIST`, `ACCOUNTANT`).
-  - `/user-platform` workspace routes require matching staff/client role; admin-only users are blocked from user platform login.
-- **Backend enforcement is mandatory** (real security boundary): RBAC/tenant checks must reject unauthorized API actions even if a user manually navigates to a route.
+  - `/client` requires an authenticated user with the `CLIENT` role.
+  - `/legal-official` requires an authenticated staff role.
+  - `/admin/*` requires an authenticated system administrator; unauthenticated
+    visitors are redirected to `/admin/login` and authenticated non-admins to
+    `/admin/unauthorized`.
+- **Backend enforcement is the security boundary.** Administrative API routes
+  in `backend/app/api/v1/admin.py` require `require_system_admin_account()`
+  plus permission checks (`require_permission` / `require_system_permission`).
+  A user who manually navigates to an admin URL still gets `403` from the API.
 
 ## Repo layout (relevant)
-- `portals/main/` — consolidated deployment entry (Vercel Project #1)
-- `portals/client/` — client portal source (preserved)
-- `portals/legal-official/` — legal official portal source (preserved)
-- `portals/user-platform/` — user platform source (preserved)
+
+- `frontend/` — main application entry (Vite)
+- `portals/admin/` — System Administrator portal source (Vite, base `/admin/`)
+- `portals/client/` — client portal source
+- `portals/legal-official/` — legal official portal source
+- `portals/user-platform/` — user platform source
 - `portals/shared/` — shared API/theme/utils
-- `frontend/` — admin portal (Vercel Project #2)
+- `scripts/assemble-web.mjs` — combines both builds for deployment
+- `vercel.json` — deployment and rewrite configuration
+
+## Optional standalone admin deployment
+
+`portals/admin` can still be deployed on its own (root directory
+`portals/admin`). Set `ADMIN_BASE_PATH=/` at build time and use
+`portals/admin/vercel.json` for the SPA rewrites. This is optional; the main
+deployment already serves the portal at `/admin`.
