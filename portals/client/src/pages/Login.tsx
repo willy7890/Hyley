@@ -18,7 +18,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
     setFieldErrors({})
     if (!fb.start('Sending secure code...')) return
     try {
-      const res = await api.post<any>('/auth/otp/request', { destination: crn, purpose: 'login' })
+      const res = await api.post<any>('/auth/client/otp/request', { destination: crn, purpose: 'login' })
       fb.success('Code sent', res.dev_code
         ? `A one-time code has been sent to your registered contact. Development code: ${res.dev_code}`
         : 'A one-time code has been sent to your registered contact.')

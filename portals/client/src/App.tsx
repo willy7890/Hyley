@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation, useParams } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 const MeetingRoomPage = lazy(() => import('@shared/meetings/MeetingRoom'))
 import { useEffect, useState, createContext, useContext, lazy, Suspense, type ReactNode } from 'react'
 import { LayoutDashboard, Briefcase, MapPin, Receipt, MessageSquare, CalendarDays, Bell, FolderOpen, LifeBuoy, Settings, LogOut, Menu, X, Moon, Sun, Scale, ChevronRight } from 'lucide-react'
@@ -14,6 +14,7 @@ import NotificationsPage from './pages/Notifications'
 import DocumentsPage from './pages/Documents'
 import SupportPage from './pages/Support'
 import SettingsPage from './pages/Settings'
+import LoginPage from './pages/Login'
 
 type Me = { id: string; email: string; full_name: string; roles: string[]; institution_ids: string[]; is_superadmin?: boolean }
 const AuthContext = createContext<{ me: Me | null; loading: boolean; error: string | null; logout: () => void; refresh: () => Promise<void> }>(null as any)
@@ -74,9 +75,9 @@ function MeetingJoinRoute() {
   )
 }
 
-function signOut(clear: () => void) {
+function signOut(clear: () => void, base: string) {
   clear()
-  window.location.assign('/login')
+  window.location.assign(`${base}/login`)
 }
 
 function Shell() {
@@ -127,7 +128,7 @@ function Shell() {
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <button onClick={toggle} className="app-icon-btn" aria-label="Toggle theme" title="Toggle theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <button onClick={() => signOut(logout)} className="app-signout"><LogOut size={16} /> <span className="hidden sm:inline">Sign out</span></button>
+            <button onClick={() => signOut(logout, base)} className="app-signout"><LogOut size={16} /> <span className="hidden sm:inline">Sign out</span></button>
           </div>
         </header>
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
@@ -153,11 +154,13 @@ function Shell() {
 
 function isClientUser(me: Me) { return Boolean(me.is_superadmin) || me.roles?.includes('CLIENT') }
 function RedirectToLogin() {
-  useEffect(() => { window.location.assign('/login') }, [])
+  const base = useBase()
+  useEffect(() => { window.location.assign(`${base}/login`) }, [base])
   return <div className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--text-secondary)]">Redirecting to sign in…</div>
 }
 function Protected() {
   const { me, loading, error, logout, refresh } = useAuth()
+  const base = useBase()
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--text-secondary)]">Loading your workspace…</div>
   if (error) return (
     <div className="min-h-screen app-bg flex items-center justify-center p-6">
@@ -177,23 +180,37 @@ function Protected() {
       <div className="surface-card max-w-md w-full p-8 text-center">
         <h2 className="text-2xl text-[var(--text-main)]" style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}>Workspace unavailable</h2>
         <p className="text-sm text-[var(--text-secondary)] mt-3 leading-relaxed">This workspace is for client accounts. Your role determines the workspace you can access.</p>
-        <button className="mt-6 inline-flex items-center px-5 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-semibold" onClick={() => signOut(logout)}>Sign out</button>
+        <button className="mt-6 inline-flex items-center px-5 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-semibold" onClick={() => signOut(logout, base)}>Sign out</button>
       </div>
     </div>
   )
   return <Shell />
 }
+function ClientLoginRoute() {
+  const { me, refresh } = useAuth()
+  const navigate = useNavigate()
+  const base = useBase()
+  useEffect(() => {
+    if (me && isClientUser(me)) navigate(base || '/', { replace: true })
+  }, [base, me, navigate])
+  return <LoginPage onSuccess={refresh} />
+}
 export function ClientPortalAppRoutes() {
   return (
-    <AuthProvider>
-      <Routes><Route path="/*" element={<Protected />} /></Routes>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <Routes>
+          <Route path="login" element={<ClientLoginRoute />} />
+          <Route path="/*" element={<Protected />} />
+        </Routes>
+      </AuthProvider>
+    </ThemeProvider>
   )
 }
 
 export function ClientPortalApp({ basename = '/' }: { basename?: string }) {
   return (
-    <ThemeProvider><BrowserRouter basename={basename}><ClientPortalAppRoutes /></BrowserRouter></ThemeProvider>
+    <BrowserRouter basename={basename}><ClientPortalAppRoutes /></BrowserRouter>
   )
 }
 

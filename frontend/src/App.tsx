@@ -1,6 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from "react-router-dom"
 import { Bell, Search, LogOut } from "lucide-react"
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { ThemeProvider } from "@/lib/theme"
 import { api, tokenStore } from "@/api/client"
 import { useFeedback, friendlyError } from "@/lib/feedback"
@@ -29,6 +29,10 @@ import { AboutPage } from "./public/AboutPage"
 import { PrivacyPage } from "./public/PrivacyPage"
 import { TermsPage } from "./public/TermsPage"
 import { ServicesPage } from "./public/ServicesPage"
+
+const ClientPortalAppRoutes = lazy(() =>
+  import("@client/App").then(({ ClientPortalAppRoutes: Routes }) => ({ default: Routes })),
+)
 
 type Me = { full_name: string; email: string; roles: string[]; is_superadmin?: boolean }
 
@@ -353,6 +357,14 @@ export default function App() {
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/register" element={<FirmRegistrationPage />} />
           <Route path="/signup" element={<FirmRegistrationPage />} />
+          <Route
+            path="/client/*"
+            element={(
+              <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading Client Portal…</div>}>
+                <ClientPortalAppRoutes />
+              </Suspense>
+            )}
+          />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/portals" element={<PortalSelectionPage />} />
           <Route path="/admin" element={me ? <Navigate to="/dashboard" replace /> : <Login onDone={loadMe} />} />

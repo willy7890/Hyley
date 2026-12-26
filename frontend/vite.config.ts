@@ -21,6 +21,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": "/src",
+      "@client": path.resolve(import.meta.dirname, "../portals/client/src"),
       "@shared": path.resolve(import.meta.dirname, "../portals/shared/src"),
     },
   },

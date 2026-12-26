@@ -350,6 +350,146 @@
   line-height: 1.55;
 }
 
+.hy-firm-register-pending {
+  width: 100%;
+  margin: 45px auto 0;
+  padding: 28px;
+  border: 1px solid rgba(8, 184, 137, 0.55);
+  border-radius: 32px;
+  background: rgba(3, 32, 23, 0.72);
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.16);
+}
+
+.hy-firm-register-pending-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.hy-firm-register-pending-icon {
+  display: grid;
+  width: 62px;
+  height: 62px;
+  flex: 0 0 62px;
+  place-items: center;
+  border: 1px solid #bd8600;
+  border-radius: 50%;
+  background: rgba(189, 134, 0, 0.15);
+  color: #f0b323;
+}
+
+.hy-firm-register-pending-heading h1 {
+  margin: 0;
+  color: #f6f9f7;
+  font-size: clamp(22px, 6vw, 27px);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.hy-firm-register-pending-heading p {
+  overflow: hidden;
+  margin: 7px 0 0;
+  color: #0db98b;
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hy-firm-register-pending-message {
+  margin: 20px 0 22px;
+  color: #bdcbc5;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.hy-firm-register-pending-documents {
+  display: grid;
+  gap: 11px;
+}
+
+.hy-firm-register-pending-document {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid rgba(130, 159, 147, 0.2);
+  border-radius: 18px;
+  background: rgba(0, 18, 13, 0.48);
+  color: #0db98b;
+}
+
+.hy-firm-register-pending-document-copy {
+  min-width: 0;
+}
+
+.hy-firm-register-pending-document-copy h2 {
+  margin: 0;
+  color: #f1f6f3;
+  font-size: 15px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.hy-firm-register-pending-document-copy p {
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: #aebeb7;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hy-firm-register-pending-status {
+  justify-self: start;
+  padding: 5px 10px;
+  border: 1px solid rgba(189, 134, 0, 0.66);
+  border-radius: 999px;
+  background: rgba(189, 134, 0, 0.14);
+  color: #f0b323;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.hy-firm-register-pending-back {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 23px;
+  border: 1px solid rgba(8, 184, 137, 0.68);
+  border-radius: 17px;
+  color: #f1f6f3;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.hy-firm-register-pending-back:hover {
+  border-color: #0db98b;
+  background: rgba(8, 184, 137, 0.1);
+}
+
+.hy-firm-register-pending-back:focus-visible {
+  outline: 2px solid #d2fff0;
+  outline-offset: 3px;
+}
+
+.hy-firm-register-pending-notice {
+  margin: 14px 0 0;
+  color: #f0b323;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .hy-firm-register-documents {
   display: grid;
   gap: 17px;
@@ -487,6 +627,27 @@
     border-radius: 28px;
   }
 
+  .hy-firm-register-pending {
+    margin-top: 32px;
+    padding: 22px 20px;
+    border-radius: 28px;
+  }
+
+  .hy-firm-register-pending-heading {
+    gap: 13px;
+  }
+
+  .hy-firm-register-pending-icon {
+    width: 56px;
+    height: 56px;
+    flex-basis: 56px;
+  }
+
+  .hy-firm-register-pending-document {
+    gap: 10px;
+    padding: 13px;
+  }
+
   .hy-firm-register-form {
     gap: 16px;
   }
@@ -514,6 +675,16 @@
 
   .hy-firm-register-document-copy p {
     font-size: 13px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hy-firm-register-pending-document {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+
+  .hy-firm-register-pending-status {
+    grid-column: 2;
   }
 }
 

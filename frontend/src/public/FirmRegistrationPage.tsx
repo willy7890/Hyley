@@ -11,6 +11,8 @@ import {
   FileBadge,
   FileUp,
   Fingerprint,
+  FileText,
+  Hourglass,
   Landmark,
   LoaderCircle,
   LockKeyhole,
@@ -44,16 +46,25 @@ type DocumentType = 'business_licence' | 'nin' | 'certificate_of_incorporation'
 type UploadedDocuments = Partial<Record<DocumentType, string>>
 type PendingRegistration = {
   institutionId: string
+  institutionName: string
   uploadToken: string
   expiresAt: number
   uploadedDocuments: UploadedDocuments
 }
+type PendingVerification = Pick<PendingRegistration, 'institutionName' | 'uploadedDocuments'>
 type RegistrationWorkflow = {
-  stage: 'details' | 'documents' | 'complete'
-  registration: PendingRegistration | null
+  stage: 'details'
+  registration: null
+} | {
+  stage: 'documents'
+  registration: PendingRegistration
+} | {
+  stage: 'complete'
+  registration: PendingVerification
 }
 
 const PENDING_REGISTRATION_KEY = 'hyley_pending_institution_registration'
+const SUBMITTED_REGISTRATION_KEY = 'hyley_submitted_institution_registration'
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024
 const DOCUMENT_TYPES: Array<{
   type: DocumentType
@@ -106,6 +117,33 @@ function restorePendingRegistration(): PendingRegistration | null {
       sessionStorage.removeItem(PENDING_REGISTRATION_KEY)
       return null
     }
+    return {
+      ...pending,
+      institutionName: typeof pending.institutionName === 'string' && pending.institutionName.trim()
+        ? pending.institutionName
+        : 'Your institution',
+    }
+  } catch {
+    return null
+  }
+}
+
+function restoreSubmittedRegistration(): PendingVerification | null {
+  try {
+    const saved = sessionStorage.getItem(SUBMITTED_REGISTRATION_KEY)
+    if (!saved) return null
+    const pending = JSON.parse(saved) as PendingVerification
+    if (
+      typeof pending.institutionName !== 'string'
+      || !pending.institutionName.trim()
+      || !DOCUMENT_TYPES.every(({ type }) => (
+        typeof pending.uploadedDocuments?.[type] === 'string'
+        && pending.uploadedDocuments[type].trim().length > 0
+      ))
+    ) {
+      sessionStorage.removeItem(SUBMITTED_REGISTRATION_KEY)
+      return null
+    }
     return pending
   } catch {
     return null
@@ -114,6 +152,8 @@ function restorePendingRegistration(): PendingRegistration | null {
 
 export function FirmRegistrationPage() {
   const [workflow, setWorkflow] = useState<RegistrationWorkflow>(() => {
+    const submitted = restoreSubmittedRegistration()
+    if (submitted) return { stage: 'complete', registration: submitted }
     const registration = restorePendingRegistration()
     return registration
       ? { stage: 'documents', registration }
@@ -217,6 +257,7 @@ export function FirmRegistrationPage() {
       }
       const registration: PendingRegistration = {
         institutionId: result.id,
+        institutionName: form.name.trim(),
         uploadToken: result.registration_upload_token,
         expiresAt: Date.now() + result.registration_token_expires_in * 1000,
         uploadedDocuments: {},
@@ -237,8 +278,8 @@ export function FirmRegistrationPage() {
   }
 
   const uploadDocument = async (type: DocumentType, file: File) => {
+    if (workflow.stage !== 'documents' || uploading[type]) return
     const registration = workflow.registration
-    if (!registration || uploading[type]) return
     setDocumentErrors((current) => ({ ...current, [type]: undefined }))
     if (file.size === 0) {
       setDocumentErrors((current) => ({ ...current, [type]: 'The selected file is empty.' }))
@@ -289,9 +330,10 @@ export function FirmRegistrationPage() {
   }
 
   const submitForVerification = async () => {
-    if (submitting || !workflow.registration) return
+    if (submitting || workflow.stage !== 'documents') return
+    const registration = workflow.registration
     setError('')
-    const missing = DOCUMENT_TYPES.some(({ type }) => !workflow.registration?.uploadedDocuments[type])
+    const missing = DOCUMENT_TYPES.some(({ type }) => !registration.uploadedDocuments[type])
     const isUploading = Object.values(uploading).some(Boolean)
     if (isUploading) {
       setError('Please wait for all document uploads to finish.')
@@ -304,15 +346,20 @@ export function FirmRegistrationPage() {
 
     setSubmitting(true)
     try {
-      await api(`/institutions/registration/${workflow.registration.institutionId}/submit`, {
+      await api(`/institutions/registration/${registration.institutionId}/submit`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${workflow.registration.uploadToken}` },
+        headers: { Authorization: `Bearer ${registration.uploadToken}` },
       })
-      setWorkflow({ stage: 'complete', registration: null })
+      const submitted: PendingVerification = {
+        institutionName: registration.institutionName,
+        uploadedDocuments: registration.uploadedDocuments,
+      }
+      setWorkflow({ stage: 'complete', registration: submitted })
       try {
         sessionStorage.removeItem(PENDING_REGISTRATION_KEY)
+        sessionStorage.setItem(SUBMITTED_REGISTRATION_KEY, JSON.stringify(submitted))
       } catch {
-        setError('Documents submitted. You may close this page.')
+        setError('Documents were submitted. Keep this page open to view the verification status.')
       }
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
@@ -398,23 +445,42 @@ export function FirmRegistrationPage() {
           <Link className="hy-firm-register-back" to="/portal-entry" aria-label="Back to portal selection">
             <ArrowLeft size={23} strokeWidth={2.2} />
           </Link>
-          <nav className="hy-firm-register-tabs" aria-label="Firm account">
-            <Link to="/legal-official/login">Sign In</Link>
-            <span className="is-active" aria-current="page">Register Firm</span>
-          </nav>
+          {workflow.stage !== 'complete' && (
+            <nav className="hy-firm-register-tabs" aria-label="Firm account">
+              <Link to="/legal-official/login">Sign In</Link>
+              <span className="is-active" aria-current="page">Register Firm</span>
+            </nav>
+          )}
         </header>
 
         {workflow.stage === 'complete' ? (
-          <section className="hy-firm-register-success" role="status" aria-labelledby="firm-register-success-title">
-            <span className="hy-firm-register-success-icon"><Check size={23} strokeWidth={3} /></span>
-            <h1 id="firm-register-success-title">Submitted for Verification</h1>
-            <p>
-              Your firm registration and required documents have been sent for review.
-              You can sign in after the institution is approved.
+          <section className="hy-firm-register-pending" aria-labelledby="firm-register-pending-title">
+            <div className="hy-firm-register-pending-heading">
+              <span className="hy-firm-register-pending-icon"><Hourglass size={24} strokeWidth={2.4} /></span>
+              <div>
+                <h1 id="firm-register-pending-title">Pending Verification</h1>
+                <p>{workflow.registration.institutionName}</p>
+              </div>
+            </div>
+            <p className="hy-firm-register-pending-message">
+              Your documents have been sent to the Institution Verification Officer. You will receive an SMS,
+              email, or push notification once your institution is approved.
             </p>
-            <Link className="hy-firm-register-submit" to="/legal-official/login">
-              <span>Return to sign in</span>
-              <ArrowRight size={20} />
+            <div className="hy-firm-register-pending-documents" aria-label="Submitted documents">
+              {DOCUMENT_TYPES.map(({ type, title }) => (
+                <article className="hy-firm-register-pending-document" key={type}>
+                  <FileText size={20} aria-hidden="true" />
+                  <div className="hy-firm-register-pending-document-copy">
+                    <h2>{title}</h2>
+                    <p>{workflow.registration.uploadedDocuments[type]}</p>
+                  </div>
+                  <span className="hy-firm-register-pending-status">Pending Verification</span>
+                </article>
+              ))}
+            </div>
+            {error && <p className="hy-firm-register-pending-notice" role="status">{error}</p>}
+            <Link className="hy-firm-register-pending-back" to="/legal-official/login">
+              <span>Back to Sign In</span>
             </Link>
           </section>
         ) : (

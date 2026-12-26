@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   ArrowRight,
   ChevronDown,
+  FolderUser,
   Gavel,
   Globe2,
   Landmark,
@@ -14,7 +15,18 @@ import './portal-welcome.css'
 
 type Portal = 'legal' | 'client'
 
-const portalDetails = {
+type PortalDetail = {
+  title: string
+  roles: string
+  description: string
+  signIn: string
+  primaryAction: string
+  secondaryAction?: string
+  secondaryHref?: string
+  Icon: typeof Landmark
+}
+
+const portalDetails: Record<Portal, PortalDetail> = {
   legal: {
     title: 'Law Firm & Staff',
     roles: 'Advocates · Partners · Reception · Finance',
@@ -26,25 +38,14 @@ const portalDetails = {
     Icon: Landmark,
   },
   client: {
-    title: 'Client Portal',
-    roles: 'Individuals · Organizations · Clients',
-    description: 'Follow your legal matters, communicate with your legal team, and securely access case documents, invoices, meetings, and updates.',
+    title: 'Client Case Access',
+    roles: 'CRN + SMS/Email OTP · PIN if configured',
+    description: 'Enter the Case Reference Number (CRN) sent by your law firm via SMS or email to follow live case milestones, settle invoices, and join video hearings.',
     signIn: (import.meta as any).env?.VITE_CLIENT_PORTAL_URL || '/client/login',
-    primaryAction: 'Sign In to Client Portal',
-    secondaryAction: 'Learn About Hyley',
-    secondaryHref: '/about',
-    Icon: UserRound,
+    primaryAction: 'Continue with Case Ref (CRN)',
+    Icon: FolderUser,
   },
-} satisfies Record<Portal, {
-  title: string
-  roles: string
-  description: string
-  signIn: string
-  primaryAction: string
-  secondaryAction: string
-  secondaryHref: string
-  Icon: typeof Landmark
-}>
+}
 
 export function PortalWelcomePage() {
   const [portal, setPortal] = useState<Portal>('legal')
@@ -111,20 +112,22 @@ export function PortalWelcomePage() {
             </div>
           </div>
           <p className="hy-portal-description">{details.description}</p>
-          {details.signIn === '/legal-official/login' ? (
-            <Link className="hy-portal-action hy-portal-action--primary" to={details.signIn}>
-              <span>{details.primaryAction}</span>
-              <ArrowRight size={20} strokeWidth={2.2} />
-            </Link>
-          ) : (
+          {/^https?:\/\//i.test(details.signIn) ? (
             <a className="hy-portal-action hy-portal-action--primary" href={details.signIn}>
               <span>{details.primaryAction}</span>
               <ArrowRight size={20} strokeWidth={2.2} />
             </a>
+          ) : (
+            <Link className="hy-portal-action hy-portal-action--primary" to={details.signIn}>
+              <span>{details.primaryAction}</span>
+              <ArrowRight size={20} strokeWidth={2.2} />
+            </Link>
           )}
-          <Link className="hy-portal-action hy-portal-action--secondary" to={details.secondaryHref}>
-            {details.secondaryAction}
-          </Link>
+          {details.secondaryAction && details.secondaryHref && (
+            <Link className="hy-portal-action hy-portal-action--secondary" to={details.secondaryHref}>
+              {details.secondaryAction}
+            </Link>
+          )}
         </section>
       </div>
 

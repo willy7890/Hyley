@@ -181,6 +181,7 @@
   margin: 0;
   color: #f4f8f6;
   font-size: 24px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-weight: 750;
   letter-spacing: -0.025em;
   line-height: 1.25;
@@ -285,6 +286,26 @@
   .hy-portal-card {
     padding: 32px 29px 29px;
   }
+
+  .hy-portal-action--primary {
+    padding-right: 18px;
+    padding-left: 18px;
+    font-size: 15px;
+  }
+
+  .hy-portal-card-heading {
+    gap: 13px;
+  }
+
+  .hy-portal-card-icon {
+    width: 62px;
+    height: 62px;
+    flex-basis: 62px;
+  }
+
+  .hy-portal-card-titles h1 {
+    font-size: 21px;
+  }
 }
 
 @media (max-width: 380px) {
@@ -346,6 +367,14 @@
   .hy-portal-action--primary {
     padding-right: 18px;
     padding-left: 18px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hy-portal-action--primary {
+    padding-right: 12px;
+    padding-left: 12px;
+    font-size: 14px;
   }
 }
 
