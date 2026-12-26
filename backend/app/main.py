@@ -214,6 +214,10 @@ def initialize_database() -> None:
     _run_database_migrations()
     logger.info("Database migrations applied")
 
+    logger.info("Applying database migrations...")
+    _run_database_migrations()
+    logger.info("Database migrations applied")
+
     db = SessionLocal()
     try:
         seed_database(db)

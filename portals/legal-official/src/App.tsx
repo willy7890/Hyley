@@ -107,11 +107,11 @@ function Shell() {
     <div className="min-h-screen app-bg text-[var(--foreground)] flex">
       <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 w-72 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-full flex flex-col">
-          <div className="app-brand">
-            <span className="app-brand-mark"><Scale size={20} strokeWidth={1.8} /></span>
-            <div className="min-w-0">
-              <div className="app-brand-name">Hyley</div>
-              <div className="app-brand-sub">Legal workspace</div>
+          <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
+            <div>
+              <div className="font-semibold leading-tight">Hyley</div>
+              <div className="text-xs text-[var(--sidebar-text-muted)]">Legal Official Portal</div>
             </div>
             <button className="ml-auto text-[var(--sidebar-text-muted)] lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={20} /></button>
           </div>
@@ -144,20 +144,10 @@ function Shell() {
       </aside>
       {open && <button aria-label="Close navigation" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-30 lg:hidden" onClick={() => setOpen(false)} />}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="app-topbar flex">
-          <button className="app-icon-btn lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={20} /></button>
-          <div className="flex min-w-0 items-center gap-2 text-sm text-[var(--text-secondary)]">
-            <span className="hidden sm:inline font-medium">Legal workspace</span>
-            <ChevronRight size={14} className="hidden shrink-0 sm:inline opacity-60" />
-            <span className="truncate font-semibold text-[var(--text-main)]">{activeItem?.label || 'Overview'}</span>
-          </div>
-          <div className="ml-auto flex items-center gap-1.5">
-            <button onClick={toggle} className="app-icon-btn" aria-label="Toggle theme" title="Toggle theme">
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-            <button onClick={() => signOut(logout)} className="app-signout">
-              <LogOut size={16} /> <span className="hidden sm:inline">Sign out</span>
-            </button>
+        <header className="sticky top-0 z-20 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] px-4 sm:px-6 py-3 flex items-center gap-3">
+          <button className="lg:hidden p-2 rounded-lg hover:bg-[var(--muted)]" onClick={() => setOpen(true)}><Menu size={20} /></button>
+          <div className="flex-1">
+            <div className="text-sm text-[var(--text-secondary)]">Hyley</div>
           </div>
         </header>
         <main className="flex-1 p-4 sm:p-6 lg:p-8">

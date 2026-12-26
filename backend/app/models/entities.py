@@ -490,9 +490,17 @@ class SubscriptionPayment(Base):
     status = Column(String(20), nullable=False, default="Pending")
     method = Column(String(40), nullable=True)
     transaction_id = Column(String(255), unique=True, nullable=True, index=True)
+    claimed_amount = Column(Numeric(12, 2), nullable=True)
+    payment_date = Column(DateTime(timezone=True), nullable=True)
+    receipt_storage_key = Column(String(255), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    verified_by_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(String(1000), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     subscription = relationship("InstitutionSubscription")
+    verified_by = relationship("User")
 
 
 # --------------------------------------------------------------------------- #

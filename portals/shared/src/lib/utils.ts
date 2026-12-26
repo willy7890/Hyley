@@ -21,7 +21,7 @@ export function formatMoney(amount: number | string | null | undefined, currency
   return `TZS ${value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`
 }
 
-/** Subscription prices: `TZS 200,000` per month, or "Custom Pricing" for Enterprise. */
+/** Subscription prices: `TZS 200,000/month`, or "Custom Pricing" for Enterprise. */
 export function formatPlanPrice(plan: { price_monthly?: number | string | null; price_monthly_custom?: boolean; currency?: string }): string {
   if (plan?.price_monthly_custom || plan?.price_monthly === null || plan?.price_monthly === undefined) return 'Custom Pricing'
   const n = Number(plan.price_monthly)

@@ -84,7 +84,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => Promise<void
       <section className="flex items-center justify-center p-6 sm:p-10 lg:p-12">
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-3 mb-8">
-            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center"><Scale size={20} /></div>
+            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center"><Scale size={20} /></div>
             <div><div className="font-semibold">Hyley</div><div className="text-xs text-[var(--text-secondary)]">Legal Official Portal</div></div>
           </div>
 

@@ -3,11 +3,19 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
+import pytest
+
+from app.core import deps
 from app.core.security import get_password_hash
 from app.models.entities import (
     Institution, InstitutionSubscription, Notification, Role, Staff,
     SubscriptionPlan, SupportTicket, User,
 )
+
+
+@pytest.fixture(autouse=True)
+def configured_super_admin(monkeypatch):
+    monkeypatch.setattr(deps, "SUPER_ADMIN_EMAIL", "sysadmin@hyley.example.com")
 
 
 def _firm(db, name="Firm A", crn="CRN-SUB-A", status="Approved"):
@@ -130,7 +138,7 @@ def test_rejected_payment_does_not_activate(client, db):
     body = client.post("/api/v1/subscriptions/mine/upgrade?plan_code=ULTIMATE", headers=_h(atok)).json()
     stok = _token(client, "sysadmin@hyley.example.com")
     r = client.post(f"/api/v1/subscriptions/payments/{body['payment_id']}/verify",
-                    json={"decision": "reject"}, headers=_h(stok))
+                    json={"decision": "reject", "rejection_reason": "Payment not received"}, headers=_h(stok))
     assert r.status_code == 200 and r.json()["status"] == "Rejected"
     mine = client.get("/api/v1/subscriptions/mine", headers=_h(atok)).json()
     assert mine["plan"] == "FREE" and mine["pending_payment"] is None

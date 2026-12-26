@@ -92,13 +92,10 @@ function Shell() {
     <div className="min-h-screen app-bg text-[var(--foreground)] flex">
       <aside className={`app-sidebar fixed inset-y-0 left-0 z-40 w-72 transform transition-transform lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-full flex flex-col">
-          <div className="app-brand">
-            <span className="app-brand-mark"><Scale size={20} strokeWidth={1.8} /></span>
-            <div className="min-w-0">
-              <div className="app-brand-name">Hyley</div>
-              <div className="app-brand-sub">Client workspace</div>
-            </div>
-            <button className="ml-auto text-[var(--sidebar-text-muted)] lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={20} /></button>
+          <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] flex items-center justify-center text-white font-bold"><Scale size={20} /></div>
+            <div><div className="font-semibold leading-tight">Hyley</div><div className="text-xs text-[var(--sidebar-text-muted)]">Client Portal</div></div>
+            <button className="ml-auto lg:hidden text-white/70" onClick={() => setOpen(false)}><X size={20} /></button>
           </div>
           <p className="app-nav-label">Your legal matters</p>
           <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-1">

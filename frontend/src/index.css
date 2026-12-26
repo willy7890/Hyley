@@ -1,4 +1,524 @@
-/* App-level extras only.
-   The Hyley design system lives in @shared/theme.css (imported first in main.tsx). */
+@import "tailwindcss";
 
-html { scroll-behavior: smooth; }
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================
+   COURT MANAGEMENT SYSTEM — DESIGN TOKENS
+   Upwork-inspired: green, charcoal, clean neutrals
+   ============================================================ */
+
+:root {
+  /* Brand greens */
+  --green-primary: #14A800;
+  --green-dark: #108A00;
+  --green-deep: #0D8200;
+  --green-tint: #ECEDE4;
+  --green-tint-strong: #DEE5D7;
+
+  /* Text */
+  --text-main: #181818;
+  --text-secondary: #5E6D55;
+
+  /* Surfaces */
+  --page-bg: #F2F1E8;
+  --card-bg: #FFFFFF;
+  --border-color: #DDDCD2;
+  --muted-bg: #EBEAE0;
+
+  /* Sidebar (charcoal / deep green) */
+  --sidebar-bg: #EEF5EC;
+  --sidebar-bg-soft: #E3EEE0;
+  --sidebar-text: #1A2E1A;
+  --sidebar-text-muted: #5E6D55;
+  --sidebar-border: #D5E3D2;
+  --sidebar-hover: #E3EEE0;
+  --sidebar-active: #14A800;
+
+  /* Semantic aliases used by Tailwind tokens */
+  --background: var(--page-bg);
+  --foreground: var(--text-main);
+  --card: var(--card-bg);
+  --card-foreground: var(--text-main);
+  --popover: var(--card-bg);
+  --popover-foreground: var(--text-main);
+  --primary: var(--green-primary);
+  --primary-hover: var(--green-dark);
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--muted-bg);
+  --secondary-foreground: var(--text-main);
+  --muted: var(--muted-bg);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--green-tint);
+  --accent-foreground: var(--green-deep);
+  --destructive: #DC2626;
+  --destructive-hover: #B91C1C;
+  --destructive-foreground: #FFFFFF;
+  --border: var(--border-color);
+  --input: var(--border-color);
+  --ring: var(--green-primary);
+  --success: var(--green-primary);
+  --warning: #D97706;
+  --info: #2563EB;
+
+  /* Effects */
+  --shadow-sm: 0 1px 2px rgba(24, 24, 24, 0.04), 0 1px 3px rgba(24, 24, 24, 0.03);
+  --shadow-md: 0 4px 12px rgba(24, 24, 24, 0.06), 0 2px 4px rgba(24, 24, 24, 0.04);
+  --shadow-lg: 0 10px 30px rgba(24, 24, 24, 0.09), 0 4px 8px rgba(24, 24, 24, 0.04);
+  --radius: 0.75rem;
+}
+
+.dark {
+  --page-bg: #0E130F;
+  --card-bg: #171D18;
+  --border-color: #28332A;
+  --muted-bg: #1B241D;
+  --text-main: #F2F5F1;
+  --text-secondary: #9CAF92;
+  --green-tint: #1B2A1C;
+  --green-tint-strong: #243A26;
+
+  --background: var(--page-bg);
+  --foreground: var(--text-main);
+  --card: var(--card-bg);
+  --card-foreground: var(--text-main);
+  --popover: var(--card-bg);
+  --popover-foreground: var(--text-main);
+  --primary: #1FB800;
+  --primary-hover: #14A800;
+  --primary-foreground: #081108;
+  --secondary: var(--muted-bg);
+  --secondary-foreground: var(--text-main);
+  --muted: var(--muted-bg);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--green-tint);
+  --accent-foreground: #7FE86A;
+  --destructive: #F87171;
+  --destructive-hover: #EF4444;
+  --destructive-foreground: #1A0808;
+  --border: var(--border-color);
+  --input: var(--border-color);
+  --ring: #1FB800;
+  --success: #1FB800;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --sidebar-bg: #122116;
+  --sidebar-bg-soft: #1A2E1E;
+  --sidebar-text: #F5F7F4;
+  --sidebar-text-muted: #9CAF92;
+  --sidebar-border: rgba(255,255,255,0.10);
+  --sidebar-hover: rgba(255,255,255,0.06);
+  --sidebar-active: #1FB800;
+}
+
+/* ---------- Selectable accent palettes (Settings → Appearance) ---------- */
+/* Each accent defines the COMPLETE surface set: page, cards, borders, text,
+   sidebar and brand colour — so the whole portal changes, not one bar. */
+[data-accent="brown"] {
+  --green-primary: #8B5E3C;
+  --green-dark: #724B2C;
+  --green-deep: #5A3A21;
+  --green-tint: #F7F1EC;
+  --green-tint-strong: #EADBCF;
+  --page-bg: #F5F0E8;
+  --card-bg: #FFFFFF;
+  --border-color: #E3D8CB;
+  --muted-bg: #F3EBE2;
+  --text-main: #2B1F17;
+  --text-secondary: #6B5647;
+  --sidebar-bg: #F3EAE2;
+  --sidebar-bg-soft: #EADBCF;
+  --sidebar-text: #2B1F17;
+  --sidebar-text-muted: #6B5647;
+  --sidebar-border: #E0D0C2;
+  --sidebar-hover: #EADBCF;
+  --sidebar-active: #8B5E3C;
+}
+.dark[data-accent="brown"] {
+  --green-primary: #9C6B45;
+  --green-dark: #805536;
+  --green-deep: #D9A879;
+  --green-tint: #2A1F17;
+  --green-tint-strong: #3A2C20;
+  --page-bg: #17100B;
+  --card-bg: #201711;
+  --border-color: #3A2A1E;
+  --muted-bg: #241A13;
+  --text-main: #FBF6F1;
+  --text-secondary: #C9B3A1;
+  --primary: #9C6B45;
+  --primary-hover: #805536;
+  --primary-foreground: #FFFFFF;
+  --ring: #9C6B45;
+  --success: #9C6B45;
+  --sidebar-active: #9C6B45;
+  --accent-foreground: #D9A879;
+  --sidebar-bg: #2A1D14;
+  --sidebar-bg-soft: #38281C;
+  --sidebar-text: #FCF8F4;
+  --sidebar-text-muted: #C9B3A1;
+  --sidebar-border: rgba(255,255,255,0.10);
+  --sidebar-hover: rgba(255,255,255,0.06);
+}
+.dark[data-accent="brown"] .badge-green { color: #D9A879; }
+
+[data-accent="gold"] {
+  --green-primary: #A67C00;
+  --green-dark: #8B6500;
+  --green-deep: #6E5100;
+  --green-tint: #FBF5E4;
+  --green-tint-strong: #F1E3B8;
+  --page-bg: #F6F2E3;
+  --card-bg: #FFFFFF;
+  --border-color: #E5DDBF;
+  --muted-bg: #F7F1DC;
+  --text-main: #2A2410;
+  --text-secondary: #6B5E2E;
+  --sidebar-bg: #F8F1D8;
+  --sidebar-bg-soft: #F1E3B8;
+  --sidebar-text: #2A2410;
+  --sidebar-text-muted: #6B5E2E;
+  --sidebar-border: #E8DCA8;
+  --sidebar-hover: #F1E3B8;
+  --sidebar-active: #A67C00;
+}
+.dark[data-accent="gold"] {
+  --green-primary: #C08F1F;
+  --green-dark: #A37714;
+  --green-deep: #E7C766;
+  --green-tint: #2A2412;
+  --green-tint-strong: #3B3418;
+  --page-bg: #151208;
+  --card-bg: #1E1A0E;
+  --border-color: #3A331A;
+  --muted-bg: #262110;
+  --text-main: #FDFBF0;
+  --text-secondary: #D6C79A;
+  --primary: #C08F1F;
+  --primary-hover: #A37714;
+  --primary-foreground: #FFFFFF;
+  --ring: #C08F1F;
+  --success: #C08F1F;
+  --sidebar-active: #C08F1F;
+  --accent-foreground: #E7C766;
+  --sidebar-bg: #2A240F;
+  --sidebar-bg-soft: #37300F;
+  --sidebar-text: #FDFBF2;
+  --sidebar-text-muted: #D6C79A;
+  --sidebar-border: rgba(255,255,255,0.10);
+  --sidebar-hover: rgba(255,255,255,0.06);
+}
+.dark[data-accent="gold"] .badge-green { color: #E7C766; }
+
+[data-accent="gray"] {
+  --green-primary: #4B5563;
+  --green-dark: #374151;
+  --green-deep: #1F2937;
+  --green-tint: #F3F4F6;
+  --green-tint-strong: #E5E7EB;
+  --page-bg: #F1F1EE;
+  --card-bg: #FFFFFF;
+  --border-color: #DCDDDA;
+  --muted-bg: #ECECEA;
+  --text-main: #1F2937;
+  --text-secondary: #4B5563;
+  --sidebar-bg: #F0F2F5;
+  --sidebar-bg-soft: #E5E7EB;
+  --sidebar-text: #1F2937;
+  --sidebar-text-muted: #4B5563;
+  --sidebar-border: #D8DCE3;
+  --sidebar-hover: #E5E7EB;
+  --sidebar-active: #4B5563;
+}
+.dark[data-accent="gray"] {
+  --green-primary: #6B7280;
+  --green-dark: #4B5563;
+  --green-deep: #D1D5DB;
+  --green-tint: #1F2937;
+  --green-tint-strong: #2D3748;
+  --page-bg: #111827;
+  --card-bg: #1B2430;
+  --border-color: #2D3748;
+  --muted-bg: #1B2029;
+  --text-main: #F9FAFB;
+  --text-secondary: #9CA3AF;
+  --primary: #6B7280;
+  --primary-hover: #4B5563;
+  --primary-foreground: #FFFFFF;
+  --ring: #6B7280;
+  --success: #6B7280;
+  --sidebar-active: #6B7280;
+  --accent-foreground: #D1D5DB;
+  --sidebar-bg: #1F2937;
+  --sidebar-bg-soft: #111827;
+  --sidebar-text: #F9FAFB;
+  --sidebar-text-muted: #9CA3AF;
+  --sidebar-border: rgba(255,255,255,0.10);
+  --sidebar-hover: rgba(255,255,255,0.06);
+}
+.dark[data-accent="gray"] .badge-green { color: #D1D5DB; }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-green-tint: var(--green-tint);
+  --color-sidebar: var(--sidebar-bg);
+  --color-sidebar-soft: var(--sidebar-bg-soft);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-muted: var(--sidebar-text-muted);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: "Instrument Serif", "Lora", Georgia, "Times New Roman", serif;
+  --radius-card: var(--radius);
+}
+
+/* ============================================================
+   BASE
+   ============================================================ */
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: background-color 0.25s ease, color 0.25s ease;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E %3Cg fill='none' stroke='%237A6248' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round' opacity='0.32'%3E %3Cg transform='translate(30,40)'%3E %3Cline x1='20' y1='0' x2='20' y2='38'/%3E%3Cline x1='6' y1='8' x2='34' y2='8'/%3E%3Cline x1='20' y1='38' x2='10' y2='44'/%3E%3Cline x1='20' y1='38' x2='30' y2='44'/%3E %3Cpath d='M6 8 L0 24 Q6 30 12 24 Z'/%3E%3Cpath d='M34 8 L28 24 Q34 30 40 24 Z'/%3E %3C/g%3E %3Cg transform='translate(150,25) rotate(20)'%3E %3Crect x='0' y='0' width='26' height='12' rx='2'/%3E%3Cline x1='13' y1='12' x2='13' y2='36'/%3E%3Cline x1='4' y1='36' x2='22' y2='36'/%3E %3C/g%3E %3Cg transform='translate(300,30)'%3E %3Cpath d='M0 0 H28 V40 H0 Z'/%3E%3Cpath d='M20 0 V10 H28'/%3E%3Cline x1='6' y1='16' x2='22' y2='16'/%3E%3Cline x1='6' y1='23' x2='22' y2='23'/%3E%3Cline x1='6' y1='30' x2='16' y2='30'/%3E %3C/g%3E %3Cg transform='translate(70,140)'%3E %3Cpath d='M0 8 Q0 0 8 0 H34 Q42 0 42 8 V22 Q42 30 34 30 H14 L6 38 V30 H8 Q0 30 0 22 Z'/%3E %3Cline x1='10' y1='11' x2='30' y2='11'/%3E%3Cline x1='10' y1='18' x2='24' y2='18'/%3E %3C/g%3E %3Cg transform='translate(200,130)'%3E %3Cpath d='M18 0 L36 7 V20 Q36 34 18 42 Q0 34 0 20 V7 Z'/%3E%3Cpath d='M12 20 L16 25 L25 14'/%3E %3C/g%3E %3Cg transform='translate(340,140)'%3E %3Cline x1='10' y1='0' x2='10' y2='20'/%3E%3Cline x1='0' y1='10' x2='20' y2='10'/%3E%3Cline x1='3' y1='3' x2='17' y2='17'/%3E%3Cline x1='17' y1='3' x2='3' y2='17'/%3E %3C/g%3E %3Cg transform='translate(20,260)'%3E %3Cline x1='0' y1='40' x2='54' y2='40'/%3E%3Cline x1='4' y1='40' x2='4' y2='16'/%3E%3Cline x1='18' y1='40' x2='18' y2='16'/%3E%3Cline x1='32' y1='40' x2='32' y2='16'/%3E%3Cline x1='46' y1='40' x2='46' y2='16'/%3E %3Cpath d='M0 16 L27 0 L54 16 Z'/%3E%3Cline x1='0' y1='16' x2='54' y2='16'/%3E %3C/g%3E %3Cg transform='translate(160,270)'%3E %3Ccircle cx='18' cy='18' r='16'/%3E%3Ccircle cx='18' cy='18' r='11'/%3E%3Cpath d='M12 18 L16 22 L24 13'/%3E %3C/g%3E %3Cg transform='translate(290,255) rotate(15)'%3E %3Cpath d='M0 34 L6 40 L30 10 L24 4 Z'/%3E%3Cline x1='22' y1='6' x2='28' y2='12'/%3E%3Cline x1='0' y1='34' x2='-2' y2='42 L6 40'/%3E %3C/g%3E %3Cg transform='translate(350,280)'%3E %3Cpath d='M0 6 Q10 0 20 6 Q30 0 40 6 V34 Q30 28 20 34 Q10 28 0 34 Z'/%3E%3Cline x1='20' y1='6' x2='20' y2='34'/%3E %3C/g%3E %3Cg transform='translate(100,340) rotate(-10)'%3E %3Crect x='0' y='0' width='22' height='10' rx='2'/%3E%3Cline x1='11' y1='10' x2='11' y2='30'/%3E%3Cline x1='3' y1='30' x2='19' y2='30'/%3E %3C/g%3E %3Cg transform='translate(240,360)'%3E %3Cpath d='M18 0 H10 Q0 0 0 10 Q0 20 10 20 H12 V36'/%3E%3Cline x1='18' y1='0' x2='18' y2='36'/%3E%3Cline x1='24' y1='0' x2='24' y2='36'/%3E %3C/g%3E %3Ccircle cx='120' cy='110' r='2'/%3E%3Ccircle cx='260' cy='90' r='1.8'/%3E%3Ccircle cx='390' cy='60' r='2'/%3E %3Ccircle cx='55' cy='210' r='1.8'/%3E%3Ccircle cx='320' cy='220' r='2'/%3E%3Ccircle cx='140' cy='235' r='1.5'/%3E %3Ccircle cx='360' cy='360' r='2'/%3E%3Ccircle cx='40' cy='360' r='1.8'/%3E%3Ccircle cx='200' cy='400' r='1.5'/%3E %3Cg transform='translate(380,240)'%3E%3Cline x1='5' y1='0' x2='5' y2='10'/%3E%3Cline x1='0' y1='5' x2='10' y2='5'/%3E%3C/g%3E %3Cg transform='translate(110,60)'%3E%3Cline x1='4' y1='0' x2='4' y2='8'/%3E%3Cline x1='0' y1='4' x2='8' y2='4'/%3E%3C/g%3E %3Cpath d='M330 350 L338 366 L322 366 Z' /%3E %3Cpath d='M95 195 Q105 185 115 195 Q105 205 95 195 Z' /%3E %3C/g%3E%3C/svg%3E");
+  background-size: 300px 300px;
+  background-position: 0 0;
+}
+.dark body {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E %3Cg fill='none' stroke='%23E8DCC8' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round' opacity='0.10'%3E %3Cg transform='translate(30,40)'%3E %3Cline x1='20' y1='0' x2='20' y2='38'/%3E%3Cline x1='6' y1='8' x2='34' y2='8'/%3E%3Cline x1='20' y1='38' x2='10' y2='44'/%3E%3Cline x1='20' y1='38' x2='30' y2='44'/%3E %3Cpath d='M6 8 L0 24 Q6 30 12 24 Z'/%3E%3Cpath d='M34 8 L28 24 Q34 30 40 24 Z'/%3E %3C/g%3E %3Cg transform='translate(150,25) rotate(20)'%3E %3Crect x='0' y='0' width='26' height='12' rx='2'/%3E%3Cline x1='13' y1='12' x2='13' y2='36'/%3E%3Cline x1='4' y1='36' x2='22' y2='36'/%3E %3C/g%3E %3Cg transform='translate(300,30)'%3E %3Cpath d='M0 0 H28 V40 H0 Z'/%3E%3Cpath d='M20 0 V10 H28'/%3E%3Cline x1='6' y1='16' x2='22' y2='16'/%3E%3Cline x1='6' y1='23' x2='22' y2='23'/%3E%3Cline x1='6' y1='30' x2='16' y2='30'/%3E %3C/g%3E %3Cg transform='translate(70,140)'%3E %3Cpath d='M0 8 Q0 0 8 0 H34 Q42 0 42 8 V22 Q42 30 34 30 H14 L6 38 V30 H8 Q0 30 0 22 Z'/%3E %3Cline x1='10' y1='11' x2='30' y2='11'/%3E%3Cline x1='10' y1='18' x2='24' y2='18'/%3E %3C/g%3E %3Cg transform='translate(200,130)'%3E %3Cpath d='M18 0 L36 7 V20 Q36 34 18 42 Q0 34 0 20 V7 Z'/%3E%3Cpath d='M12 20 L16 25 L25 14'/%3E %3C/g%3E %3Cg transform='translate(340,140)'%3E %3Cline x1='10' y1='0' x2='10' y2='20'/%3E%3Cline x1='0' y1='10' x2='20' y2='10'/%3E%3Cline x1='3' y1='3' x2='17' y2='17'/%3E%3Cline x1='17' y1='3' x2='3' y2='17'/%3E %3C/g%3E %3Cg transform='translate(20,260)'%3E %3Cline x1='0' y1='40' x2='54' y2='40'/%3E%3Cline x1='4' y1='40' x2='4' y2='16'/%3E%3Cline x1='18' y1='40' x2='18' y2='16'/%3E%3Cline x1='32' y1='40' x2='32' y2='16'/%3E%3Cline x1='46' y1='40' x2='46' y2='16'/%3E %3Cpath d='M0 16 L27 0 L54 16 Z'/%3E%3Cline x1='0' y1='16' x2='54' y2='16'/%3E %3C/g%3E %3Cg transform='translate(160,270)'%3E %3Ccircle cx='18' cy='18' r='16'/%3E%3Ccircle cx='18' cy='18' r='11'/%3E%3Cpath d='M12 18 L16 22 L24 13'/%3E %3C/g%3E %3Cg transform='translate(290,255) rotate(15)'%3E %3Cpath d='M0 34 L6 40 L30 10 L24 4 Z'/%3E%3Cline x1='22' y1='6' x2='28' y2='12'/%3E%3Cline x1='0' y1='34' x2='-2' y2='42 L6 40'/%3E %3C/g%3E %3Cg transform='translate(350,280)'%3E %3Cpath d='M0 6 Q10 0 20 6 Q30 0 40 6 V34 Q30 28 20 34 Q10 28 0 34 Z'/%3E%3Cline x1='20' y1='6' x2='20' y2='34'/%3E %3C/g%3E %3Cg transform='translate(100,340) rotate(-10)'%3E %3Crect x='0' y='0' width='22' height='10' rx='2'/%3E%3Cline x1='11' y1='10' x2='11' y2='30'/%3E%3Cline x1='3' y1='30' x2='19' y2='30'/%3E %3C/g%3E %3Cg transform='translate(240,360)'%3E %3Cpath d='M18 0 H10 Q0 0 0 10 Q0 20 10 20 H12 V36'/%3E%3Cline x1='18' y1='0' x2='18' y2='36'/%3E%3Cline x1='24' y1='0' x2='24' y2='36'/%3E %3C/g%3E %3Ccircle cx='120' cy='110' r='2'/%3E%3Ccircle cx='260' cy='90' r='1.8'/%3E%3Ccircle cx='390' cy='60' r='2'/%3E %3Ccircle cx='55' cy='210' r='1.8'/%3E%3Ccircle cx='320' cy='220' r='2'/%3E%3Ccircle cx='140' cy='235' r='1.5'/%3E %3Ccircle cx='360' cy='360' r='2'/%3E%3Ccircle cx='40' cy='360' r='1.8'/%3E%3Ccircle cx='200' cy='400' r='1.5'/%3E %3Cg transform='translate(380,240)'%3E%3Cline x1='5' y1='0' x2='5' y2='10'/%3E%3Cline x1='0' y1='5' x2='10' y2='5'/%3E%3C/g%3E %3Cg transform='translate(110,60)'%3E%3Cline x1='4' y1='0' x2='4' y2='8'/%3E%3Cline x1='0' y1='4' x2='8' y2='4'/%3E%3C/g%3E %3Cpath d='M330 350 L338 366 L322 366 Z' /%3E %3Cpath d='M95 195 Q105 185 115 195 Q105 205 95 195 Z' /%3E %3C/g%3E%3C/svg%3E");
+  background-size: 300px 300px;
+  background-position: 0 0;
+}
+
+/* Typography — Claude-inspired editorial calm */
+html { font-size: 16px; -webkit-text-size-adjust: 100%; }
+body { line-height: 1.6; letter-spacing: -0.003em; }
+h1, h2, h3, .font-serif, .heading-serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+h1 { line-height: 1.12; }
+h2 { line-height: 1.2; }
+h3 { line-height: 1.28; }
+/* Soften heavy heading utilities for editorial feel */
+h1.font-bold, h1.font-semibold, h2.font-bold, h2.font-semibold, h3.font-bold, h3.font-semibold,
+.font-serif.font-bold, .font-serif.font-semibold { font-weight: 400; }
+h4, h5, h6 {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+}
+p { line-height: 1.75; }
+label { font-weight: 500; }
+button, input, select, textarea {
+  font-family: var(--font-sans);
+  letter-spacing: -0.002em;
+}
+button { font-weight: 500; }
+a { text-underline-offset: 3px; }
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  color: var(--foreground);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 999px;
+  border: 2px solid var(--background);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-secondary);
+}
+
+/* ============================================================
+   REUSABLE COMPONENT CLASSES
+   ============================================================ */
+
+/* Cards */
+
+.app-bg {
+  background-color: var(--background);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E %3Cg fill='none' stroke='%237A6248' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round' opacity='0.32'%3E %3Cg transform='translate(30,40)'%3E %3Cline x1='20' y1='0' x2='20' y2='38'/%3E%3Cline x1='6' y1='8' x2='34' y2='8'/%3E%3Cline x1='20' y1='38' x2='10' y2='44'/%3E%3Cline x1='20' y1='38' x2='30' y2='44'/%3E %3Cpath d='M6 8 L0 24 Q6 30 12 24 Z'/%3E%3Cpath d='M34 8 L28 24 Q34 30 40 24 Z'/%3E %3C/g%3E %3Cg transform='translate(150,25) rotate(20)'%3E %3Crect x='0' y='0' width='26' height='12' rx='2'/%3E%3Cline x1='13' y1='12' x2='13' y2='36'/%3E%3Cline x1='4' y1='36' x2='22' y2='36'/%3E %3C/g%3E %3Cg transform='translate(300,30)'%3E %3Cpath d='M0 0 H28 V40 H0 Z'/%3E%3Cpath d='M20 0 V10 H28'/%3E%3Cline x1='6' y1='16' x2='22' y2='16'/%3E%3Cline x1='6' y1='23' x2='22' y2='23'/%3E%3Cline x1='6' y1='30' x2='16' y2='30'/%3E %3C/g%3E %3Cg transform='translate(70,140)'%3E %3Cpath d='M0 8 Q0 0 8 0 H34 Q42 0 42 8 V22 Q42 30 34 30 H14 L6 38 V30 H8 Q0 30 0 22 Z'/%3E %3Cline x1='10' y1='11' x2='30' y2='11'/%3E%3Cline x1='10' y1='18' x2='24' y2='18'/%3E %3C/g%3E %3Cg transform='translate(200,130)'%3E %3Cpath d='M18 0 L36 7 V20 Q36 34 18 42 Q0 34 0 20 V7 Z'/%3E%3Cpath d='M12 20 L16 25 L25 14'/%3E %3C/g%3E %3Cg transform='translate(340,140)'%3E %3Cline x1='10' y1='0' x2='10' y2='20'/%3E%3Cline x1='0' y1='10' x2='20' y2='10'/%3E%3Cline x1='3' y1='3' x2='17' y2='17'/%3E%3Cline x1='17' y1='3' x2='3' y2='17'/%3E %3C/g%3E %3Cg transform='translate(20,260)'%3E %3Cline x1='0' y1='40' x2='54' y2='40'/%3E%3Cline x1='4' y1='40' x2='4' y2='16'/%3E%3Cline x1='18' y1='40' x2='18' y2='16'/%3E%3Cline x1='32' y1='40' x2='32' y2='16'/%3E%3Cline x1='46' y1='40' x2='46' y2='16'/%3E %3Cpath d='M0 16 L27 0 L54 16 Z'/%3E%3Cline x1='0' y1='16' x2='54' y2='16'/%3E %3C/g%3E %3Cg transform='translate(160,270)'%3E %3Ccircle cx='18' cy='18' r='16'/%3E%3Ccircle cx='18' cy='18' r='11'/%3E%3Cpath d='M12 18 L16 22 L24 13'/%3E %3C/g%3E %3Cg transform='translate(290,255) rotate(15)'%3E %3Cpath d='M0 34 L6 40 L30 10 L24 4 Z'/%3E%3Cline x1='22' y1='6' x2='28' y2='12'/%3E%3Cline x1='0' y1='34' x2='-2' y2='42 L6 40'/%3E %3C/g%3E %3Cg transform='translate(350,280)'%3E %3Cpath d='M0 6 Q10 0 20 6 Q30 0 40 6 V34 Q30 28 20 34 Q10 28 0 34 Z'/%3E%3Cline x1='20' y1='6' x2='20' y2='34'/%3E %3C/g%3E %3Cg transform='translate(100,340) rotate(-10)'%3E %3Crect x='0' y='0' width='22' height='10' rx='2'/%3E%3Cline x1='11' y1='10' x2='11' y2='30'/%3E%3Cline x1='3' y1='30' x2='19' y2='30'/%3E %3C/g%3E %3Cg transform='translate(240,360)'%3E %3Cpath d='M18 0 H10 Q0 0 0 10 Q0 20 10 20 H12 V36'/%3E%3Cline x1='18' y1='0' x2='18' y2='36'/%3E%3Cline x1='24' y1='0' x2='24' y2='36'/%3E %3C/g%3E %3Ccircle cx='120' cy='110' r='2'/%3E%3Ccircle cx='260' cy='90' r='1.8'/%3E%3Ccircle cx='390' cy='60' r='2'/%3E %3Ccircle cx='55' cy='210' r='1.8'/%3E%3Ccircle cx='320' cy='220' r='2'/%3E%3Ccircle cx='140' cy='235' r='1.5'/%3E %3Ccircle cx='360' cy='360' r='2'/%3E%3Ccircle cx='40' cy='360' r='1.8'/%3E%3Ccircle cx='200' cy='400' r='1.5'/%3E %3Cg transform='translate(380,240)'%3E%3Cline x1='5' y1='0' x2='5' y2='10'/%3E%3Cline x1='0' y1='5' x2='10' y2='5'/%3E%3C/g%3E %3Cg transform='translate(110,60)'%3E%3Cline x1='4' y1='0' x2='4' y2='8'/%3E%3Cline x1='0' y1='4' x2='8' y2='4'/%3E%3C/g%3E %3Cpath d='M330 350 L338 366 L322 366 Z' /%3E %3Cpath d='M95 195 Q105 185 115 195 Q105 205 95 195 Z' /%3E %3C/g%3E%3C/svg%3E");
+  background-size: 300px 300px;
+  background-position: 0 0;
+}
+.dark .app-bg {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E %3Cg fill='none' stroke='%23E8DCC8' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round' opacity='0.10'%3E %3Cg transform='translate(30,40)'%3E %3Cline x1='20' y1='0' x2='20' y2='38'/%3E%3Cline x1='6' y1='8' x2='34' y2='8'/%3E%3Cline x1='20' y1='38' x2='10' y2='44'/%3E%3Cline x1='20' y1='38' x2='30' y2='44'/%3E %3Cpath d='M6 8 L0 24 Q6 30 12 24 Z'/%3E%3Cpath d='M34 8 L28 24 Q34 30 40 24 Z'/%3E %3C/g%3E %3Cg transform='translate(150,25) rotate(20)'%3E %3Crect x='0' y='0' width='26' height='12' rx='2'/%3E%3Cline x1='13' y1='12' x2='13' y2='36'/%3E%3Cline x1='4' y1='36' x2='22' y2='36'/%3E %3C/g%3E %3Cg transform='translate(300,30)'%3E %3Cpath d='M0 0 H28 V40 H0 Z'/%3E%3Cpath d='M20 0 V10 H28'/%3E%3Cline x1='6' y1='16' x2='22' y2='16'/%3E%3Cline x1='6' y1='23' x2='22' y2='23'/%3E%3Cline x1='6' y1='30' x2='16' y2='30'/%3E %3C/g%3E %3Cg transform='translate(70,140)'%3E %3Cpath d='M0 8 Q0 0 8 0 H34 Q42 0 42 8 V22 Q42 30 34 30 H14 L6 38 V30 H8 Q0 30 0 22 Z'/%3E %3Cline x1='10' y1='11' x2='30' y2='11'/%3E%3Cline x1='10' y1='18' x2='24' y2='18'/%3E %3C/g%3E %3Cg transform='translate(200,130)'%3E %3Cpath d='M18 0 L36 7 V20 Q36 34 18 42 Q0 34 0 20 V7 Z'/%3E%3Cpath d='M12 20 L16 25 L25 14'/%3E %3C/g%3E %3Cg transform='translate(340,140)'%3E %3Cline x1='10' y1='0' x2='10' y2='20'/%3E%3Cline x1='0' y1='10' x2='20' y2='10'/%3E%3Cline x1='3' y1='3' x2='17' y2='17'/%3E%3Cline x1='17' y1='3' x2='3' y2='17'/%3E %3C/g%3E %3Cg transform='translate(20,260)'%3E %3Cline x1='0' y1='40' x2='54' y2='40'/%3E%3Cline x1='4' y1='40' x2='4' y2='16'/%3E%3Cline x1='18' y1='40' x2='18' y2='16'/%3E%3Cline x1='32' y1='40' x2='32' y2='16'/%3E%3Cline x1='46' y1='40' x2='46' y2='16'/%3E %3Cpath d='M0 16 L27 0 L54 16 Z'/%3E%3Cline x1='0' y1='16' x2='54' y2='16'/%3E %3C/g%3E %3Cg transform='translate(160,270)'%3E %3Ccircle cx='18' cy='18' r='16'/%3E%3Ccircle cx='18' cy='18' r='11'/%3E%3Cpath d='M12 18 L16 22 L24 13'/%3E %3C/g%3E %3Cg transform='translate(290,255) rotate(15)'%3E %3Cpath d='M0 34 L6 40 L30 10 L24 4 Z'/%3E%3Cline x1='22' y1='6' x2='28' y2='12'/%3E%3Cline x1='0' y1='34' x2='-2' y2='42 L6 40'/%3E %3C/g%3E %3Cg transform='translate(350,280)'%3E %3Cpath d='M0 6 Q10 0 20 6 Q30 0 40 6 V34 Q30 28 20 34 Q10 28 0 34 Z'/%3E%3Cline x1='20' y1='6' x2='20' y2='34'/%3E %3C/g%3E %3Cg transform='translate(100,340) rotate(-10)'%3E %3Crect x='0' y='0' width='22' height='10' rx='2'/%3E%3Cline x1='11' y1='10' x2='11' y2='30'/%3E%3Cline x1='3' y1='30' x2='19' y2='30'/%3E %3C/g%3E %3Cg transform='translate(240,360)'%3E %3Cpath d='M18 0 H10 Q0 0 0 10 Q0 20 10 20 H12 V36'/%3E%3Cline x1='18' y1='0' x2='18' y2='36'/%3E%3Cline x1='24' y1='0' x2='24' y2='36'/%3E %3C/g%3E %3Ccircle cx='120' cy='110' r='2'/%3E%3Ccircle cx='260' cy='90' r='1.8'/%3E%3Ccircle cx='390' cy='60' r='2'/%3E %3Ccircle cx='55' cy='210' r='1.8'/%3E%3Ccircle cx='320' cy='220' r='2'/%3E%3Ccircle cx='140' cy='235' r='1.5'/%3E %3Ccircle cx='360' cy='360' r='2'/%3E%3Ccircle cx='40' cy='360' r='1.8'/%3E%3Ccircle cx='200' cy='400' r='1.5'/%3E %3Cg transform='translate(380,240)'%3E%3Cline x1='5' y1='0' x2='5' y2='10'/%3E%3Cline x1='0' y1='5' x2='10' y2='5'/%3E%3C/g%3E %3Cg transform='translate(110,60)'%3E%3Cline x1='4' y1='0' x2='4' y2='8'/%3E%3Cline x1='0' y1='4' x2='8' y2='4'/%3E%3C/g%3E %3Cpath d='M330 350 L338 366 L322 366 Z' /%3E %3Cpath d='M95 195 Q105 185 115 195 Q105 205 95 195 Z' /%3E %3C/g%3E%3C/svg%3E");
+  background-size: 300px 300px;
+  background-position: 0 0;
+}
+.surface-card {
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background-color: var(--card-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.surface-card-hover {
+  border-radius: 1rem;
+  border: 1px solid var(--border);
+  background-color: var(--card-bg);
+  box-shadow: var(--shadow-sm);
+  transition: all 0.2s ease;
+}
+.surface-card-hover:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+/* Page header */
+.page-title {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-main);
+}
+.page-subtitle {
+  font-size: 0.875rem;
+  margin-top: 0.25rem;
+  color: var(--text-secondary);
+}
+
+/* Inputs */
+.form-input {
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  padding: 0.625rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+  background-color: var(--card-bg);
+  color: var(--foreground);
+  transition: all 0.2s ease;
+}
+.form-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+.form-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--green-tint-strong);
+}
+.form-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  margin-bottom: 0.5rem;
+  color: var(--text-main);
+}
+
+/* Status badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.badge-green {
+  background: var(--green-tint-strong);
+  color: var(--green-deep);
+}
+.dark .badge-green {
+  color: #7FE86A;
+}
+.badge-neutral {
+  background: var(--muted-bg);
+  color: var(--text-secondary);
+}
+.badge-danger {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--destructive);
+}
+
+/* Green highlight accent bar */
+.accent-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 4px;
+  border-top-left-radius: 0.75rem;
+  border-bottom-left-radius: 0.75rem;
+  background: var(--primary);
+}
+
+/* Smooth transitions for interactive elements */
+button, a, input, select, textarea {
+  transition: background-color 0.18s ease, border-color 0.18s ease,
+              color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Chart bar animation */
+@keyframes grow-bar {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+.chart-bar {
+  transform-origin: bottom;
+  animation: grow-bar 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Fade in content */
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-in-up {
+  animation: fade-in-up 0.4s ease-out both;
+}

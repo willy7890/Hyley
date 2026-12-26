@@ -71,6 +71,9 @@ CASE_INVITE_EXPIRY_HOURS = int(os.getenv("CASE_INVITE_EXPIRY_HOURS", "72"))
 
 # LiveKit (video meetings). LIVEKIT_API_SECRET is server-only: never expose it
 # to the frontend. It is used solely to mint short-lived participant tokens.
+# Super Administrator identity: only the account whose verified email matches
+# SUPER_ADMIN_EMAIL (trimmed + lowercased) may use Super-Admin-only surfaces
+# such as subscription payment verification. Never hardcode an email here.
 def _clean_env(value: str | None) -> str | None:
     """Strip whitespace/surrounding quotes pasted in from hosting dashboards."""
     if value is None:
