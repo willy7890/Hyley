@@ -1090,6 +1090,8 @@ def list_subscription_payments(
     q: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    page: int = Query(1, ge=1),
+    size: int = Query(500, ge=1, le=500),
     db: Session = Depends(get_db),
     current: CurrentUser = Depends(require_system_permission("subscriptions.view")),
 ):
@@ -1111,7 +1113,10 @@ def list_subscription_payments(
         query = query.filter(SubscriptionPayment.created_at >= date_from)
     if date_to:
         query = query.filter(SubscriptionPayment.created_at <= date_to)
-    payments = query.order_by(SubscriptionPayment.created_at.desc()).limit(500).all()
+    payments = (
+        query.order_by(SubscriptionPayment.created_at.desc())
+        .offset((page - 1) * size).limit(size).all()
+    )
     return [_payment_view(p) for p in payments]
 
 

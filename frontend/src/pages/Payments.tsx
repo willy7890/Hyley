@@ -3,6 +3,7 @@ import { CreditCard, Eye, RefreshCw, ShieldCheck, XCircle } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { api, API_BASE, tokenStore } from '@/api/client'
+import type { Invoice, LedgerEntry } from '@/api/types'
 
 type SubPayment = {
   id: string
@@ -45,6 +46,11 @@ export default function Payments() {
   const [confirming, setConfirming] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [subPage, setSubPage] = useState(1)
+  const [finInvoices, setFinInvoices] = useState<Invoice[]>([])
+  const [finTotal, setFinTotal] = useState(0)
+  const [finLedger, setFinLedger] = useState<LedgerEntry[]>([])
+  const [finError, setFinError] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -55,6 +61,8 @@ export default function Payments() {
       if (filters.q) params.set('q', filters.q)
       if (filters.date_from) params.set('date_from', filters.date_from)
       if (filters.date_to) params.set('date_to', filters.date_to)
+      params.set('page', String(subPage))
+      params.set('size', '20')
       const qs = params.toString()
       const [list, pending, paid, rejected] = await Promise.all([
         api<SubPayment[]>(`/subscriptions/payments${qs ? `?${qs}` : ''}`),
@@ -64,11 +72,19 @@ export default function Payments() {
       ])
       setPayments(list)
       setCounts({ pending: pending.length, approved: paid.length, rejected: rejected.length })
+      try {
+        const [inv, led] = await Promise.all([
+          api<{ items: Invoice[]; total: number }>('/finance/invoices?size=100'),
+          api<LedgerEntry[]>('/finance/ledger'),
+        ])
+        setFinInvoices(inv.items || []); setFinTotal(inv.total ?? (inv.items || []).length); setFinLedger(led || []); setFinError('')
+      } catch (e: any) { setFinError(e?.message || 'Failed to load finance records') }
     } catch (e: any) {
       setError(e?.message || 'Failed to load subscription payments')
     } finally { setLoading(false) }
-  }, [filters])
+  }, [filters, subPage])
 
+  useEffect(() => { setSubPage(1) }, [filters])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
     api<{ is_superadmin?: boolean }>('/auth/me').then(me => setIsSuperAdmin(Boolean(me?.is_superadmin))).catch(() => {})
@@ -198,6 +214,12 @@ export default function Payments() {
           )}
         </div>
 
+        <div className="flex items-center gap-3 mt-4">
+          <Button variant="outline" size="sm" disabled={subPage <= 1 || loading} onClick={() => setSubPage(p => Math.max(1, p - 1))}>Previous</Button>
+          <span className="text-sm text-muted-foreground">Page {subPage}</span>
+          <Button variant="outline" size="sm" disabled={loading || payments.length < 20} onClick={() => setSubPage(p => p + 1)}>Next</Button>
+        </div>
+
         {selected && (
           <div className="surface-card mt-6 p-5">
             <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -262,6 +284,76 @@ export default function Payments() {
             )}
           </div>
         )}
+
+        {/* B. Finance invoices & ledger (existing functionality, preserved) */}
+        <h2 className="mt-10 mb-4 text-lg font-semibold">Finance Invoices &amp; Ledger</h2>
+        {finError && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{finError}</div>}
+        <div className="grid gap-4 md:grid-cols-4 mb-6">
+          {[
+            { label: 'Invoices', value: finTotal },
+            { label: 'Paid invoices', value: finInvoices.filter(i => i.status.toLowerCase() === 'paid').length },
+            { label: 'Pending/unpaid', value: finInvoices.filter(i => i.status.toLowerCase() !== 'paid').length },
+            { label: 'Total billed', value: fmtTZS(finInvoices.reduce((s, i) => s + Number(i.amount || 0), 0)) },
+          ].map(s => (
+            <div key={s.label} className="surface-card p-5">
+              <p className="text-sm text-muted-foreground">{s.label}</p>
+              <p className="mt-1 text-2xl font-bold">{s.value}</p>
+            </div>
+          ))}
+        </div>
+        <div className="surface-card overflow-x-auto mb-6">
+          <div className="border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="font-semibold">Invoices</h3>
+            <p className="page-subtitle">Latest billing records across institutions</p>
+          </div>
+          {finInvoices.length === 0 ? (
+            <p className="p-6 text-sm text-muted-foreground">No invoices recorded yet.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-muted-foreground border-b">
+                <th className="p-3">Number</th><th className="p-3">Amount</th><th className="p-3">Currency</th><th className="p-3">Status</th><th className="p-3">Description</th><th className="p-3">Issued</th>
+              </tr></thead>
+              <tbody>
+                {finInvoices.map(inv => (
+                  <tr key={inv.id} className="border-b last:border-0">
+                    <td className="p-3 font-medium text-primary">{inv.number}</td>
+                    <td className="p-3">{fmtTZS(Number(inv.amount))}</td>
+                    <td className="p-3">{inv.currency}</td>
+                    <td className="p-3"><span className="badge badge-neutral">{inv.status}</span></td>
+                    <td className="p-3 text-muted-foreground">{inv.description || '—'}</td>
+                    <td className="p-3 text-muted-foreground">{fmtDate(inv.issued_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="surface-card overflow-x-auto">
+          <div className="border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="font-semibold">Financial ledger</h3>
+            <p className="page-subtitle">Append-only entries — client funds are never mixed with platform revenue</p>
+          </div>
+          {finLedger.length === 0 ? (
+            <p className="p-6 text-sm text-muted-foreground">No ledger entries yet.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-muted-foreground border-b">
+                <th className="p-3">Date</th><th className="p-3">Direction</th><th className="p-3">Kind</th><th className="p-3">Description</th><th className="p-3">Amount</th>
+              </tr></thead>
+              <tbody>
+                {finLedger.map(entry => (
+                  <tr key={entry.id} className="border-b last:border-0">
+                    <td className="p-3 text-muted-foreground">{fmtDate(entry.created_at)}</td>
+                    <td className="p-3">{entry.direction}</td>
+                    <td className="p-3">{entry.kind}</td>
+                    <td className="p-3 text-muted-foreground">{entry.description || entry.reference_type || '—'}</td>
+                    <td className="p-3 font-medium">{fmtTZS(Number(entry.amount))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
     </section>
   )
